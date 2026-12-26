@@ -55,6 +55,7 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 Filename: "{app}\StringDeck.exe"; Description: "{cm:LaunchProgram,String Deck}"; Flags: nowait postinstall
 
 [UninstallRun]
+Filename: "{app}\agent\python\python.exe"; Parameters: """{app}\agent\run.py"" --claude-off"; Flags: runhidden skipifdoesntexist; RunOnceId: "ClaudeOff"
 ; Stop this install's own app and agent (only programs running from its folder) so their files can be removed.
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.ExecutablePath -like '{app}\*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }"""; Flags: runhidden; RunOnceId: "StopAgent"
 

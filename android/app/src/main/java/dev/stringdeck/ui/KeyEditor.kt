@@ -52,15 +52,20 @@ class KeyDeck(
     val fetch: (String, Map<String, Any>, String, (org.json.JSONObject?, String?) -> Unit) -> Unit = { _, _, _, _ -> },
     /** Send a picture from the phone for a key; gives its name on the PC, or what went wrong. */
     val picture: (android.net.Uri, (String?, String?) -> Unit) -> Unit = { _, _ -> },
+    /** The variables your keys already use. */
+    val vars: List<String> = emptyList(),
 ) {
     fun can(what: String) = tools?.features?.contains(what) == true
 }
 
 val STEP_KINDS = listOf("keys" to "Shortcut", "text" to "Text", "open" to "Open", "wait" to "Wait", "sound" to "Sound", "home" to "Smart home", "web" to "Web request",
-    "plugin" to "Add-on", "action" to "PC action")
+    "plugin" to "Add-on", "action" to "PC action", "if" to "If", "set" to "Variable")
+
+/** An empty step of this kind, ready to fill in. */
+internal fun newStep(kind: String) = Step(kind, ms = 500, action = if (kind == "set") "to" else "")
 
 /** The steps this PC can do: the newer ones need its String Deck to know them. */
-internal fun stepKinds(m: More?) = STEP_KINDS.filter { (k, _) -> when (k) { "sound" -> "sounds"; "home" -> "home"; "web" -> "web"; "plugin" -> "plugins"; else -> null }?.let { m?.features?.contains(it) == true } ?: true }
+internal fun stepKinds(m: More?) = STEP_KINDS.filter { (k, _) -> when (k) { "sound" -> "sounds"; "home" -> "home"; "web" -> "web"; "plugin" -> "plugins"; "if", "set" -> "if"; else -> null }?.let { m?.features?.contains(it) == true } ?: true }
 
 /** The icons a key can wear. The names are stored on the PC, so they never change. */
 val GLYPHS: Map<String, ImageVector> by lazy {
@@ -109,6 +114,8 @@ fun stepIcon(s: Step): ImageVector = when (s.kind) {
     "home" -> Icons.Outlined.Lightbulb
     "web" -> Icons.Outlined.Language
     "plugin" -> Icons.Outlined.Extension
+    "if" -> Icons.AutoMirrored.Outlined.AltRoute
+    "set" -> Icons.Outlined.Calculate
     else -> Icons.Outlined.Bolt
 }
 
@@ -162,7 +169,7 @@ fun KeyEditor(
     installed: List<InstalledApp>?, icons: Map<String, ImageBitmap>, requestIcon: (String) -> Unit, loadInstalled: () -> Unit, close: () -> Unit,
 ) {
     val own = item == null || item.own != null
-    val first = remember { item?.own ?: OwnKey(name = item?.name ?: "", icon = item?.glyph, color = item?.color, pic = item?.pic) }
+    val first = remember { item?.own ?: OwnKey(name = item?.title ?: item?.name ?: "", icon = item?.glyph, color = item?.color, pic = item?.pic) }
     var key by remember { mutableStateOf(first) }
     var part by remember { mutableStateOf(Part.Tap) }
     var look by remember { mutableStateOf(!own) }
@@ -194,6 +201,11 @@ fun KeyEditor(
             put("pic", key.pic ?: org.json.JSONObject.NULL)
         }
         deck.ask(if (own) "set_key" else "set_look", args) { bad -> saving = false; if (bad == null) close() else error = bad }
+    }
+    var choosing by remember { mutableStateOf(false) }   // when the key lights up
+    if (choosing) {
+        CondSheet("When does it light up?", key.lit, deck, { choosing = false }) { key = key.copy(lit = it); choosing = false }
+        return
     }
     val preview = LauncherItem(key.name.ifBlank { "Name" }, item?.kind ?: "own", key.pic?.let { "pic:$it" } ?: item?.takeIf { it.pic == null }?.icon, item?.action, glyph = key.icon, color = key.color,
         own = key.takeIf { own })
@@ -245,7 +257,7 @@ fun KeyEditor(
                 }
                 if (own && key.off.isNotEmpty()) Field("Name while on", key.offName, { key = key.copy(offName = it.take(40)) })
             }
-            if (look) LookPicker(key, item != null && !own, deck, Modifier.weight(1f), { error = it }) { key = it }
+            if (look) LookPicker(key, item != null && !own, deck, Modifier.weight(1f), { error = it }, light = if (own && deck.can("if")) ({ choosing = true }) else null) { key = it }
             else Column(Modifier.weight(1f).fillMaxHeight()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Part.entries.filter { it != Part.Double || deck.can("double") }.forEach { p ->
@@ -268,11 +280,12 @@ fun KeyEditor(
                             IconButton(Icons.Outlined.Delete, "Remove step ${i + 1}") { put(list.toMutableList().apply { removeAt(i) }) }
                         }
                     }
-                }
-                Spacer(Modifier.height(8.dp))
-                if (list.size < 20) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    stepKinds(deck.tools).forEach { (kind, name) ->
-                        Choice(name, false, icon = stepIcon(Step(kind))) { form = list.size to Step(kind, ms = 500) }
+                    // Under the steps and scrolling with them, so a long key keeps its room.
+                    if (list.isNotEmpty()) Text("Add a step", style = T.label, color = C.textMid, modifier = Modifier.padding(top = 4.dp))
+                    if (list.size < 20) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        stepKinds(deck.tools).forEach { (kind, name) ->
+                            Choice(name, false, icon = stepIcon(Step(kind))) { form = list.size to newStep(kind) }
+                        }
                     }
                 }
             }
@@ -282,7 +295,7 @@ fun KeyEditor(
 
 /** Picture or icon, and colour. */
 @Composable
-private fun LookPicker(key: OwnKey, hasIcon: Boolean, deck: KeyDeck, modifier: Modifier, fail: (String?) -> Unit, change: (OwnKey) -> Unit) {
+private fun LookPicker(key: OwnKey, hasIcon: Boolean, deck: KeyDeck, modifier: Modifier, fail: (String?) -> Unit, light: (() -> Unit)?, change: (OwnKey) -> Unit) {
     var sending by remember { mutableStateOf(false) }
     val now = rememberUpdatedState(key)
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -319,6 +332,12 @@ private fun LookPicker(key: OwnKey, hasIcon: Boolean, deck: KeyDeck, modifier: M
             }
             Spacer(Modifier.height(10.dp))
         }
+        if (light != null) {
+            Text("Lights up", style = T.label, color = C.textMid)
+            Spacer(Modifier.height(4.dp))
+            Choice(key.lit?.let { "While ${it.label}" } ?: if (key.off.isEmpty()) "Never. Choose when" else "With its own taps. Or follow the PC", key.lit != null, onClick = light)
+            Spacer(Modifier.height(10.dp))
+        }
         Text("Icon", style = T.label, color = C.textMid)
         Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -340,28 +359,47 @@ private fun LookPicker(key: OwnKey, hasIcon: Boolean, deck: KeyDeck, modifier: M
 @Composable
 internal fun ColumnScope.StepForm(
     start: Step, deck: KeyDeck, installed: List<InstalledApp>?, icons: Map<String, ImageBitmap>, requestIcon: (String) -> Unit,
-    loadInstalled: () -> Unit, back: () -> Unit, done: (Step) -> Unit,
+    loadInstalled: () -> Unit, back: () -> Unit, deep: Int = 0, done: (Step) -> Unit,
 ) {
     var s by remember { mutableStateOf(start) }
+    // A step inside an if: which side and place, and the step itself. It gets this same form.
+    val scroll = rememberScrollState()   // kept while a step inside is open
+    var inner by remember { mutableStateOf<Pair<Pair<Boolean, Int>, Step>?>(null) }
+    inner?.let { (at, x) ->
+        BackHandler { inner = null }
+        key(at) {
+            StepForm(x, deck, installed, icons, requestIcon, loadInstalled, { inner = null }, deep + 1) { new ->
+                val list = (if (at.first) s.then else s.other).toMutableList().apply { if (at.second < size) this[at.second] = new else add(new) }
+                s = if (at.first) s.copy(then = list) else s.copy(other = list)
+                inner = null
+            }
+        }
+        return
+    }
     val ready = when (s.kind) {
         "keys" -> s.keys.isNotEmpty()
         "text", "sound" -> s.text.isNotEmpty()
         "open" -> s.app != null || !s.run.isNullOrBlank()
         "wait" -> true
         "home" -> s.app != null
+        "if" -> s.cond?.ready == true && (s.then.isNotEmpty() || s.other.isNotEmpty())
+        "set" -> s.name.isNotEmpty() && (s.action != "add" || s.text.replace(',', '.').toDoubleOrNull() != null)
         "web" -> Regex("https?://[^/\\s@]+(/.*)?").matches(s.run ?: "")
         else -> s.action.isNotEmpty()
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back to the key", back)
+        IconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", back)
         Text(when (s.kind) { "keys" -> if (s.keys.isEmpty()) "Which shortcut?" else comboName(s.keys); "text" -> "What should it type?"
-            "open" -> "What should it open?"; "wait" -> "Wait how long?"; "sound" -> "Which sound?"; "home" -> "What should it switch?"; "web" -> "Which web address?"; "plugin" -> "Which add-on?"; else -> "What should the PC do?" },
+            "open" -> "What should it open?"; "wait" -> "Wait how long?"; "sound" -> "Which sound?"; "home" -> "What should it switch?"; "web" -> "Which web address?"; "plugin" -> "Which add-on?"; "if" -> s.cond?.takeIf { it.ready }?.let { "If ${it.label}" } ?: "If what?"
+            "set" -> "Remember something"; else -> "What should the PC do?" },
             style = T.title, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         PrimaryButton("OK", { done(s) }, Modifier.width(96.dp), enabled = ready)
     }
     Spacer(Modifier.height(8.dp))
     when (s.kind) {
         "keys" -> ShortcutForm(s, deck) { s = it }
+        "if" -> IfForm(s, deck, installed, icons, requestIcon, loadInstalled, deep, scroll, { at, x -> inner = at to x }) { s = it }
+        "set" -> SetVarForm(s, deck) { s = it }
         "text" -> {
             val shape = RoundedCornerShape(10.dp)
             BasicTextField(s.text, { s = s.copy(text = it.take(2000)) }, textStyle = T.body.copy(color = C.textHi), cursorBrush = SolidColor(C.accent),

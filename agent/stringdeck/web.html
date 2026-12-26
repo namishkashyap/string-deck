@@ -45,6 +45,7 @@ main{display:grid;gap:16px;max-width:1100px;margin:auto}
 .btns button{flex:1;background:#1f2428;padding:0 8px}
 label.slide{display:block;font-size:14px;color:var(--dim)}
 label.slide+label.slide{margin-top:8px}
+label.mine{grid-column:span 2;margin:0!important;height:104px;padding:14px;background:var(--card);border-radius:12px;display:grid;align-content:center;color:inherit}
 input[type=range]{width:100%;height:40px;accent-color:var(--accent);display:block}
 nav{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
 nav button{white-space:nowrap;border-radius:24px}
@@ -83,7 +84,7 @@ nav button[aria-pressed=true]{background:#e8ecee;color:#111;border-color:#e8ecee
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-let ws, code = localStorage.getItem("code") || "", nr = 0, page = "main", deck = {items: [], pages: []}, icons = {}, wait = 1000, timer, held = {}, quiet;
+let ws, code = localStorage.getItem("code") || "", nr = 0, page = "main", deck = {items: [], pages: []}, icons = {}, levels = {}, wait = 1000, timer, held = {}, quiet;
 const make = (tag, text) => { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; };
 const cmd = (action, args) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({type: "cmd", id: ++nr, action, args: args || {}})); };
 function say(text) { $("say").textContent = text; $("say").hidden = false; clearTimeout(quiet); quiet = setTimeout(() => $("say").hidden = true, 3500); }
@@ -93,7 +94,7 @@ function open(first) {
   clearTimeout(timer);
   if (ws) { ws.onclose = null; ws.close(); }
   const s = ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
-  s.onopen = () => s.send(JSON.stringify(first || {type: "hello", code, app: "browser", role: "dock"}));
+  s.onopen = () => s.send(JSON.stringify(first || {type: "hello", code, app: "browser", role: "dock", can: ["folders", "sliders"]}));
   s.onmessage = e => { try { got(JSON.parse(e.data)); } catch (x) { console.error(x); } };
   s.onclose = () => { if (!code) return; $("state").textContent = "Reconnecting"; timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15000); };
 }
@@ -103,7 +104,9 @@ function got(m) {
   else if (m.type === "denied") { code = ""; localStorage.removeItem("code"); join(m.reason); }
   else if (m.type === "welcome") { localStorage.setItem("code", code); wait = 1000; $("pc").textContent = m.name; $("state").textContent = ""; $("join").hidden = true; $("deck").hidden = false; }
   else if (m.type === "stats") stats(m);
-  else if (m.type === "launcher") { deck = m; if (!m.pages.some(p => p.id === page)) page = "main"; keys(); }
+  else if (m.type === "launcher") { deck = m; if (!m.pages.some(p => p.id === page) && !folder()) page = "main"; keys();
+    if (m.items.some(k => k.slider)) cmd("levels_watch", {on: true}); }
+  else if (m.type === "levels") { levels = m.items; showLevels(); }
   else if (m.type === "icon") { icons[m.key] = m.png; keys(); }
   else if (m.type === "media") media(m);
   else if (m.type === "media_art") { $("art").src = "data:" + m.mime + ";base64," + m.data; $("art").hidden = false; }
@@ -133,11 +136,32 @@ function media(m) {
   $("title").textContent = m.title || m.app; $("artist").textContent = m.artist || m.app; $("play").textContent = m.playing ? "Pause" : "Play";
   $("prev").disabled = !m.canPrev; $("next").disabled = !m.canNext; if (!m.art) $("art").hidden = true;
 }
+const folder = () => deck.items.find(k => k.folder === page);
+function showLevels() {
+  for (const r of document.querySelectorAll("#keys input[data-s]")) {
+    const l = levels[r.dataset.s] || {};
+    r.disabled = l.level == null;
+    if (!held[r.dataset.s] && l.level != null) r.value = l.level;
+  }
+}
+/** A slider sends at most every 60 ms while it moves, and always where it ends. */
+function slides(input, id, send) {
+  let last = 0, late;
+  const now = () => { last = Date.now(); send(+input.value); };
+  input.oninput = () => { held[id] = true; clearTimeout(late); if (Date.now() - last > 60) now(); else late = setTimeout(now, 60); };
+  input.onchange = () => { clearTimeout(late); now(); setTimeout(() => held[id] = false, 1200); };
+}
 function keys() {
   const on = document.activeElement && document.activeElement.dataset.i;
   $("pages").hidden = deck.pages.length < 2;
-  $("pages").replaceChildren(...deck.pages.map(p => { const b = make("button", p.name); b.setAttribute("aria-pressed", p.id === page); b.onclick = () => { page = p.id; keys(); }; return b; }));
-  $("keys").replaceChildren(...deck.items.map((k, i) => [k, i]).filter(([k]) => k.page === page).map(([k, i]) => {
+  $("pages").replaceChildren(...deck.pages.map(p => { const b = make("button", p.name); b.setAttribute("aria-pressed", p.id === (folder() ? folder().page : page)); b.onclick = () => { page = p.id; keys(); }; return b; }));
+  const back = folder() && make("button");
+  if (back) { const t = make("i", "‹"); t.setAttribute("aria-hidden", "true"); back.append(t, make("span", "Back")); back.onclick = () => { page = folder().page; keys(); }; }
+  $("keys").replaceChildren(...(back ? [back] : []), ...deck.items.map((k, i) => [k, i]).filter(([k]) => k.page === page).map(([k, i]) => {
+    if (k.slider) {
+      const l = make("label", k.name), r = make("input"); l.className = "slide mine"; r.type = "range"; r.min = 0; r.max = 100; r.dataset.s = k.slider.id;
+      slides(r, k.slider.id, level => cmd("slide", {id: k.slider.id, level})); l.append(r); return l;
+    }
     const b = make("button"); b.dataset.i = i;
     if (k.on != null) b.setAttribute("aria-pressed", !!k.on);
     const png = k.icon && icons[k.icon];
@@ -151,6 +175,7 @@ function keys() {
     b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(t);
     b.oncontextmenu = e => e.preventDefault();
     b.onclick = () => {
+      if (k.folder) { page = k.folder; return keys(); }
       if (done) { done = false; return; }
       if (!(k.own && k.own.double)) return cmd("launch", {index: i});
       if (one) { clearTimeout(one); one = null; cmd("launch", {index: i, how: "double"}); }
@@ -158,13 +183,11 @@ function keys() {
     };
     return b;
   }));
+  showLevels();
   if (on != null) { const b = $("keys").querySelector('[data-i="' + on + '"]'); if (b) b.focus(); }
 }
 for (const [id, action] of [["volume", "volume"], ["light", "brightness"]]) {
-  let last = 0, late;
-  const send = () => { last = Date.now(); cmd(action, {level: +$(id).value}); };
-  $(id).oninput = () => { held[id] = true; clearTimeout(late); if (Date.now() - last > 60) send(); else late = setTimeout(send, 60); };
-  $(id).onchange = () => { clearTimeout(late); send(); setTimeout(() => held[id] = false, 1200); };
+  slides($(id), id, level => cmd(action, {level}));
 }
 $("play").onclick = () => cmd("media_toggle"); $("next").onclick = () => cmd("media_next"); $("prev").onclick = () => cmd("media_prev");
 $("mute").onclick = () => cmd("toggle_mute"); $("lock").onclick = () => cmd("lock");

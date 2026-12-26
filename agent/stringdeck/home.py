@@ -12,6 +12,9 @@ from ctypes import wintypes as wt
 # What a tap does for each kind of thing; the rest of Home Assistant (sensors and so on) is left out.
 TAP = {"light": "toggle", "switch": "toggle", "fan": "toggle", "input_boolean": "toggle", "cover": "toggle", "media_player": "toggle",
        "humidifier": "toggle", "automation": "toggle", "scene": "turn_on", "script": "turn_on", "button": "press", "input_button": "press"}
+# What a slider moves: the reading that says where it is, its top, the service that sets it and that service's own name for the level.
+SLIDE = {"light": ("brightness", 255, "turn_on", "brightness_pct", 100), "media_player": ("volume_level", 1, "volume_set", "volume_level", 1),
+         "fan": ("percentage", 100, "set_percentage", "percentage", 100), "cover": ("current_position", 100, "set_cover_position", "position", 100)}
 ON = {"on", "open", "opening", "playing", "home", "heat", "cool"}
 
 
@@ -85,3 +88,20 @@ class Home:
         if kind not in TAP or not re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", eid):
             raise ValueError("That can't be switched from here")
         self._ask(f"/api/services/{kind}/{TAP[kind]}", {"entity_id": eid})
+
+    def level(self, eid: str) -> dict:
+        """{"level": 0-100 or None, "on"} of something with a slider."""
+        s = self._ask(f"/api/states/{eid}") or {}
+        name, top = SLIDE[eid.split(".")[0]][:2]
+        v = (s.get("attributes") or {}).get(name)
+        on = s.get("state") in ON
+        level = round(v * 100 / top) if isinstance(v, (int, float)) else None if on or s.get("state") == "unavailable" else 0
+        return {"level": level, "on": on}
+
+    def slide(self, eid: str, level: int):
+        kind = eid.split(".")[0]
+        if kind == "light" and level == 0:
+            self._ask("/api/services/light/turn_off", {"entity_id": eid})
+            return
+        _, _, service, arg, top = SLIDE[kind]
+        self._ask(f"/api/services/{kind}/{service}", {"entity_id": eid, arg: level * top / 100 if top == 1 else level})

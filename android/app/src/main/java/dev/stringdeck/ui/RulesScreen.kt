@@ -72,6 +72,11 @@ private fun RuleEditor(start: Rule, m: More, deck: KeyDeck, installed: List<Inst
     var form by remember { mutableStateOf<Pair<Int, Step>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing) {
+        CondSheet("Only if what?", r.only, deck, { choosing = false }) { r = r.copy(only = it); choosing = false }
+        return
+    }
     Sheet({ if (form != null) form = null else close() }) {
         form?.let { f ->
             StepForm(f.second, deck, installed, icons, requestIcon, loadInstalled, { form = null }) { s ->
@@ -96,17 +101,10 @@ private fun RuleEditor(start: Rule, m: More, deck: KeyDeck, installed: List<Inst
             Wrap { RULE_EVENTS.forEach { (id, name) -> Choice(name.removePrefix("When ").replaceFirstChar { it.uppercase() }, r.event == id) { r = r.copy(event = id) } } }
             if (r.event == "app_front" || r.event == "app_leave") RunningApps(m, r.app, send) { r = r.copy(app = it.exe, appName = it.name) }
             if (r.event == "time") {
-                val (h, min) = r.time.split(":").map { it.toIntOrNull() ?: 0 }
-                fun set(x: Int) { val t = (x + 1440) % 1440; r = r.copy(time = "%02d:%02d".format(java.util.Locale.US, t / 60, t % 60)) }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Choice("−1 h", false) { set(h * 60 + min - 60) }
-                    Choice("−5 min", false) { set(h * 60 + min - 5) }
-                    Text(r.time, style = T.numM, color = C.textHi)
-                    Choice("+5 min", false) { set(h * 60 + min + 5) }
-                    Choice("+1 h", false) { set(h * 60 + min + 60) }
-                }
+                TimeSteps(r.time) { r = r.copy(time = it) }
                 Wrap { DAYS.forEachIndexed { i, d -> Choice(d, i in r.days) { val next = if (i in r.days) r.days - i else r.days + i; if (next.isNotEmpty()) r = r.copy(days = next) } } }
             }
+            if ("if" in m.features) Choice(r.only?.let { "Only if ${it.label}" } ?: "Only if…", r.only != null) { choosing = true }
             Text("Then this phone", style = T.section, color = C.textHi, modifier = Modifier.padding(top = 8.dp))
             Wrap {
                 Choice("Wakes up", r.wake) { r = r.copy(wake = !r.wake, saver = false) }
@@ -125,7 +123,7 @@ private fun RuleEditor(start: Rule, m: More, deck: KeyDeck, installed: List<Inst
                 }
             }
             if (r.steps.size < 20) Wrap { stepKinds(m).forEach { (kind, name) ->
-                if (kind != "sound" || "sounds" in m.features) Choice(name, false, icon = stepIcon(Step(kind))) { form = r.steps.size to Step(kind, ms = 500) } } }
+                if (kind != "sound" || "sounds" in m.features) Choice(name, false, icon = stepIcon(Step(kind))) { form = r.steps.size to newStep(kind) } } }
             Spacer(Modifier.height(S.gap))
         }
     }

@@ -14,6 +14,11 @@ leaves your network.
 
 ## What's new
 
+- **Folders:** a key that opens more keys. *Add key > Folder*, then add keys inside it or move them in from their menu. A folder shares as one QR code.
+- **Your own sliders:** *Add key > Slider* puts the PC's volume, the screen's brightness, one app's volume, or a Home Assistant light, blind, fan or speaker among your keys, two keys wide or two tall. Drag anywhere on it; its icon mutes or switches.
+- **If and variables:** a key or a rule can decide. "If a call is on, mute it, otherwise pause the music" is one step, *If*. A *Variable* step remembers a value or counts, and `{name}` puts it in a key's name, a text or a web address. A key can also light up while something is so: a call, an app in front, music playing, the PC muted.
+- **Answer Claude Code from the phone:** switch it on in the Windows app, Extras > *Claude Code*. When Claude Code asks for permission, the phone wakes and shows all of what it wants to do, with Allow and Deny, and it says when Claude is done. No answer in a minute, and Claude Code asks on the PC as always. Every paired phone can answer, so switch it on only if you trust them all.
+- **Widgets for the phone's home screen:** a page of your keys, and the PC's stats. A tap on a key does it on the PC without opening the app. They refresh while the app is open, when you tap them, and about every half hour.
 - **Pages that follow your app:** tie a page of keys to a program, and the phone shows it while that program is in front on the PC. *Add key > Pages for your apps* has ready-made ones for Blender, Photoshop and more.
 - **Mixer:** the volume of each app on the PC, and which speakers or headphones play.
 - **History and alerts:** the last hour or day of heat, load and memory, and an alert on the phone when something stays too high. It can also tell you when a **render or export** has finished, in Blender, After Effects, Resolve, Substance and others.
@@ -173,7 +178,7 @@ then "Use the USB cable instead" in the app.
 | Layout | A drag-and-drop designer for Home: drag tiles to move them, drag a corner to resize, × to remove, add tiles (big reading, CPU, GPU, memory, disk, network, battery, volume, up time, this PC, a slim strip of every reading, sound and brightness for the PC and the phone, meeting buttons, clock, apps, buttons, now playing), grid size. Also what the big reading shows, number or dial, history graph, the buttons tile, keys in a row, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
 | Apps | The phone's app keys as a grid: drag a key to reorder, click it to rename it or change what it opens, × to remove. Search the apps installed on this PC (Store apps too), add shortcut keys (screen record, snip, screenshot, task view, Game Bar, emoji…) or any file, folder or link. Keys you made on the phone show here too, to move, rename or remove |
 | Screen and connection | Update speed (up to 4 a second), °C or °F, warm and hot limits, dim timeout, burn-in protection, clipboard to the phone, start the agent with Windows |
-| Extras | Send files to the phone (or drop them on the page), Explorer's "Send to", the browser version's address, Home Assistant, the Twitch channel, add-ons |
+| Extras | Send files to the phone (or drop them on the page), Explorer's "Send to", the browser version's address, Home Assistant, Claude Code's questions on the phone, the Twitch channel, add-ons |
 
 Every change is saved and reaches the phone at once. There is no Save button.
 
@@ -184,7 +189,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Home | Tiles you arrange yourself (up to 6 × 4): a big reading with a 90-second graph, the other readings, this PC and your first apps; now playing, the assistant, quick keys and a clock can be added | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
 | Page under Home | Swipe up from Home: a big clock and date over a wallpaper you pick (a glow, slow strings you can shuffle and colour, a photo from the phone or the PC's own desktop picture), with what's playing and one line of PC stats | Customise: wallpaper, string pattern, string colours and background, dim, blur, thin or bold clock, what shows. Kept on the phone |
 | Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
-| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app, or a key you made yourself, from the phone; swipe between pages of keys; keys with a second job do it when held or tapped twice |
+| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app, or a key you made yourself, from the phone; swipe between pages of keys; keys with a second job do it when held or tapped twice; open folders, drag your own sliders |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Focus | A timer and time log for your work: today, the last 7 days, hours and earnings per project | Pick a project and a length, start, pause, stop, break, full screen with Do Not Disturb, delete with Undo, send the log to the PC as a CSV |
 | Stream | The picture viewers get with time, bitrate and dropped frames; your OBS scenes as live pictures; the sound sources and what's in the scene | Switch scenes, go live and end (hold), record, clips, OBS's virtual camera, mute, volume, show and hide sources, graphics and effects, edit their text |
@@ -272,7 +277,6 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 ## Roadmap
 
 - Twitch title, markers and clips, and YouTube chat (they need a sign-in)
-- Home-screen widget
 - "Play on PC" for links and phone videos, and watching PC videos on the phone
 - Linux and macOS agents
 

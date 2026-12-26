@@ -1,7 +1,7 @@
 """Simple rules: when something happens on the PC, do these steps and show this on the phone.
 
 config.json "rules": {"id", "name", "on", "when": {"event": one of EVENTS, "app"?, "time"?, "days"?, "metric"?},
-                      "steps": [as in keys.py], "phone": {"open"?: page, "saver"?: true, "wake"?: true, "text"?}}
+                      "steps": [as in keys.py], "only"?: a condition (world.py), "phone": {"open"?: page, "saver"?: true, "wake"?: true, "text"?}}
 """
 import ctypes
 import re
@@ -30,7 +30,7 @@ def locked() -> bool | None:
 
 
 def clean(r) -> dict | None:
-    from . import keys
+    from . import keys, world
     if not isinstance(r, dict) or not isinstance(r.get("when"), dict) or r["when"].get("event") not in EVENTS:
         return None
     w = r["when"]
@@ -58,7 +58,8 @@ def clean(r) -> dict | None:
         return None
     rid = str(r.get("id") or "")
     return {"id": rid if re.fullmatch(r"[0-9a-f]{8}", rid) else secrets.token_hex(4), "name": str(r.get("name") or "").strip()[:40] or "Rule",
-            "on": bool(r.get("on", True)), "when": when, "steps": steps, "phone": phone}
+            "on": bool(r.get("on", True)), "when": when, "steps": steps, "phone": phone,
+            **({"only": only} if (only := world.clean(r.get("only"))) else {})}
 
 
 class Watcher:

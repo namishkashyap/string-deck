@@ -175,7 +175,8 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val quiet = setOf("assistant", "media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
         "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles", "stream_watch",
-        "mixer_watch", "history", "sounds", "files", "file_piece", "front_apps", "packs", "notes_dismiss")
+        "mixer_watch", "history", "sounds", "files", "file_piece", "front_apps", "packs", "notes_dismiss",
+        "levels_watch", "slide", "slide_tap", "claude_answer")
 
     /** The stream as OBS reports it, and a small picture of each scene. Both arrive only while [watchStream] is on. */
     val stream = MutableStateFlow(StreamState())
@@ -215,11 +216,18 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
     // ---------- connection ----------
 
     fun connect(host: String, port: Int, code: String) {
+        if (host.trim() != savedHost) { widgetsAt = 0; Widgets.forget(app) }
         prefs.edit().putString("host", host.trim()).putInt("port", port).putString("code", code.trim()).apply()
         wantConnected = true
         attempt = 0
         lastWelcome = null
         open()
+    }
+
+    /** A folder on the widget was tapped: its keys are on the Apps page. */
+    fun openFolder(id: String) {
+        more.folder = id
+        more.todo = PhoneDo(System.nanoTime(), "", "apps", saver = false, wake = true, text = null)
     }
 
     fun disconnect(forget: Boolean) {
@@ -247,7 +255,8 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
         ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 webSocket.send(JSONObject().put("type", "hello").put("code", code).put("app", "stringdeck-android/${dev.stringdeck.BuildConfig.VERSION_NAME}")
-                    .put("tiles", JSONArray(dev.stringdeck.ui.theme.TileIds)).toString()) // so the PC sends a Home this app can draw
+                    .put("tiles", JSONArray(dev.stringdeck.ui.theme.TileIds))
+                    .put("can", JSONArray(listOf("if", "folders", "sliders", "claude"))).toString()) // so the PC sends a Home this app can draw
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -290,6 +299,9 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var widgetsAt = 0L
+    private var widgetIcons: Job? = null
+
     private fun handle(text: String) {
         val j = runCatching { JSONObject(text) }.getOrNull() ?: return
         when (j.optString("type")) {
@@ -298,6 +310,7 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
                 lastWelcome = pc
                 attempt = 0
                 conn.value = Conn.Live(pc)
+                Widgets.name(app, pc.name)
                 more.features = j.optJSONArray("features")?.let { a -> List(a.length()) { a.optString(it) }.toSet() } ?: emptySet()
                 rememberPc(SavedPc(pc.name, savedHost, savedPort, savedCode, pc.mac))
                 if (watching) send("stream_watch", mapOf("on" to true))
@@ -311,6 +324,10 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
             "stats" -> {
                 val s = parseStats(j)
                 stats.value = s
+                if (System.currentTimeMillis() - widgetsAt > 30_000) {
+                    widgetsAt = System.currentTimeMillis()
+                    viewModelScope.launch(Dispatchers.IO) { Widgets.stats(app, text) }
+                }
                 s.idle?.let { focus.fromPc(more.front?.name, it, s.micApps.isNotEmpty() || s.meeting != null) }
                 val sample = buildMap {
                     s.cpuTemp?.let { put("cpu_temp", it.toFloat()) }
@@ -350,6 +367,7 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
                 val items = List(a.length()) { parseLauncherItem(a.getJSONObject(it)) }
                 keyPages.value = parseKeyPages(j.optJSONArray("pages"))
                 launcher.value = items
+                viewModelScope.launch(Dispatchers.IO) { Widgets.keys(app, text) }
                 items.mapNotNull { it.icon }.forEach(::requestIcon)
             }
             "layouts" -> layouts.value = parseLayouts(j.optJSONArray("items"))
@@ -361,6 +379,8 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
                 if (b64 == null) return
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
                 runCatching { iconFile(app, key).writeBytes(bytes) }
+                widgetIcons?.cancel()
+                widgetIcons = viewModelScope.launch(Dispatchers.IO) { delay(1500); Widgets.draw(app, KeysWidget::class.java) }   // once for a whole page of icons
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp -> icons.update { it + (key to bmp.asImageBitmap()) } }
             }
             "installed" -> {

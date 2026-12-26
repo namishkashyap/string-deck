@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_keys_name">Keys</string>
+    <string name="widget_keys_about">A page of your keys. A tap does it on the PC.</string>
+    <string name="widget_stats_name">PC stats</string>
+    <string name="widget_stats_about">How warm and busy the PC is.</string>
+</resources>

@@ -259,6 +259,10 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             repeat(3) { haptic.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); delay(180) }
         }
     }
+    // Claude Code on the PC waits for a yes or a no: wake up and buzz once.
+    val asked = more.claude.firstOrNull()?.id
+    var notNow by remember { mutableStateOf(setOf<String>()) }   // questions left to the PC
+    LaunchedEffect(asked) { if (asked != null && asked !in notNow) { dimmer.wake(); haptic.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) } }
     LaunchedEffect(focus.away) { if (focus.away != null) dimmer.wake() }
     // The stream is followed only while its page is up. On air, that page never dims: the first tap has to count.
     val onStream = !dimmer.saver && (streamOnly || dest == Dest.Home && HomePage.onStream)
@@ -313,7 +317,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             }
         } else {
             val live = conn is Conn.Live
-            val keyDeck = KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys, more, vm::fetch, vm::keyPicture)
+            val keyDeck = KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys, more, vm::fetch, vm::keyPicture, remember(launcher, more.rules) { dev.stringdeck.data.varsOf(launcher, more.rules) })
             val railRight = cfg.layout.railRight
             val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
             // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
@@ -327,7 +331,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.Home -> HomePager(HomeEdit.editing, vm.ambient.swipe == "horizontal", stream = if (!streamSlide) null else ({
                                 StreamSlide(stream, shots, send, { send("set_clipboard", mapOf("text" to it)) }, streamTab, { streamTabId = it.name }, { streamEdit = true }) { only(true) }
                             }), home = {
-                                HomeScreen(pc, stats, !live, history, send, open, launcher, icons, latency, media, mediaArt, askAssistant) { meetOpen = true }
+                                HomeScreen(pc, stats, !live, history, send, { id -> if (id.startsWith("folder:")) { more.folder = id.drop(7); open("apps") } else open(id) }, launcher, icons, latency, media, mediaArt, askAssistant) { meetOpen = true }
                             }) { goHome ->
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
                             }
@@ -437,6 +441,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
         if (focus.fullScreen) { FocusMode(focus, safe); AwayCard(focus) }
+        if (pc != null) ClaudeCard(more.claude.filter { it.id !in notNow }, { a, yes -> send("claude_answer", mapOf("id" to a.id, "allow" to yes)) }) { notNow = notNow + it.id }
         if (dimmer.dimmed) Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.6f)))
     }
 }

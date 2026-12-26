@@ -89,6 +89,10 @@ data class Welcome(
 data class LauncherItem(
     val name: String, val kind: String, val icon: String?, val action: String?,
     val page: String = "main", val glyph: String? = null, val color: String? = null, val on: Boolean? = null, val own: OwnKey? = null,
+    /** A folder's id, which is the page of the keys inside it, and how many there are. */
+    val folder: String? = null, val count: Int = 0,
+    /** Its name as it was typed, when [name] can differ. */
+    val title: String? = null, val slider: Slide? = null,
 ) {
     /** The name of its own picture on the PC, when it has one in place of an icon. */
     val pic: String? get() = icon?.takeIf { it.startsWith("pic:") }?.drop(4)

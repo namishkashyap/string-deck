@@ -3,10 +3,57 @@ package dev.stringdeck.data
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** Something that is so on the PC or not (the agent's world.py). */
+data class Cond(
+    val kind: String, val not: Boolean = false, val app: String = "", val appName: String = "", val from: String = "22:00", val to: String = "07:00",
+    val name: String = "", val least: Boolean = false, val value: String = "",
+) {
+    fun json(): JSONObject = JSONObject().put("is", kind).put("not", not).apply {
+        when (kind) {
+            "app" -> put("app", app).put("app_name", appName)
+            "time" -> put("from", from).put("to", to)
+            "var" -> put("name", name).put("how", if (least) "least" else "same").put("value", value.trim())
+        }
+    }
+
+    val ready get() = kind.isNotEmpty() && (kind != "app" || app.isNotEmpty()) && (kind != "var" || name.isNotEmpty())
+
+    /** "a call is on" */
+    val label: String get() = when (kind) {
+        "call" -> if (not) "no call is on" else "a call is on"
+        "mic" -> if (not) "my mic is off in the call" else "my mic is on in a call"
+        "app" -> "$appName ${if (not) "isn't" else "is"} in front"
+        "playing" -> if (not) "nothing is playing" else "something is playing"
+        "muted" -> if (not) "the PC isn't muted" else "the PC is muted"
+        "locked" -> if (not) "the PC isn't locked" else "the PC is locked"
+        "time" -> if (not) "it isn't between $from and $to" else "it is between $from and $to"
+        "var" -> "$name ${if (not) "isn't" else "is"} ${if (least) "at least " else ""}${value.ifBlank { "empty" }}"
+        else -> ""
+    }
+}
+
+val COND_KINDS = linkedMapOf("call" to "A call", "mic" to "My mic in a call", "app" to "An app in front", "playing" to "Something playing",
+    "muted" to "PC muted", "locked" to "PC locked", "time" to "Time of day", "var" to "A variable")
+
+fun parseCond(o: JSONObject?): Cond? = o?.let {
+    Cond(it.optString("is"), it.optBoolean("not"), it.str("app") ?: "", it.str("app_name") ?: "", it.str("from") ?: "22:00", it.str("to") ?: "07:00",
+        it.str("name") ?: "", it.optString("how") == "least", it.str("value") ?: "")
+}
+
+/** A slider among the keys. what: volume | brightness | app (its program is [app]) | home (its thing is [of]). */
+data class Slide(val id: String, val what: String, val app: String = "", val of: String = "", val tall: Boolean = false) {
+    fun json(): JSONObject = JSONObject().put("what", what).put("app", app).put("of", of).put("tall", tall)
+}
+/** The kinds of things at home that have a level. */
+val SLIDES_AT_HOME = setOf("light", "media_player", "fan", "cover")
+/** Where a slider is: null while the PC can't tell (the app isn't running). [on] is false when muted or switched off. */
+data class Level(val level: Int?, val on: Boolean)
+
 /** One thing the PC does for a key. do: keys | text | open | wait | sound (its file is [text]) | action (the agent's keys.py has the same list). */
 data class Step(
     val kind: String, val keys: List<String> = emptyList(), val text: String = "", val app: String? = null, val run: String? = null,
     val name: String = "", val ms: Int = 0, val action: String = "",
+    val cond: Cond? = null, val then: List<Step> = emptyList(), val other: List<Step> = emptyList(),
 ) {
     fun json(): JSONObject = JSONObject().put("do", kind).apply {
         when (kind) {
@@ -19,6 +66,8 @@ data class Step(
             "home" -> put("id", app).put("name", name)
             "web" -> put("url", run).put("method", if (action == "POST") "POST" else "GET").put("body", text)
             "plugin" -> put("file", app).put("action", action)
+            "if" -> put("when", cond?.json()).put("then", JSONArray(then.map { it.json() })).put("else", JSONArray(other.map { it.json() }))
+            "set" -> put("name", name).put("how", action).put("to", text)
         }
     }
 
@@ -32,6 +81,11 @@ data class Step(
         "home" -> "Smart home: $name"
         "web" -> "Call ${run?.substringAfter("://")?.substringBefore('?')}"
         "plugin" -> action
+        "if" -> "If ${cond?.label}: " + (then.firstOrNull()?.label?.replaceFirstChar { it.lowercase() } ?: "nothing") +
+            (if (then.size > 1) " and ${then.size - 1} more" else "") + (if (other.isEmpty()) "" else ", otherwise " + other[0].label.replaceFirstChar { it.lowercase() } +
+            (if (other.size > 1) " and ${other.size - 1} more" else ""))
+        "set" -> when (action) { "flip" -> "Switch $name on or off"; "add" -> if (text.startsWith("-")) "Take ${text.drop(1)} from $name" else "Add $text to $name"
+            else -> "Set $name to ${text.ifBlank { "nothing" }}" }
         else -> ACTION_NAMES[action] ?: KEY_NAMES[action] ?: action
     }
 }
@@ -40,7 +94,7 @@ data class Step(
 data class OwnKey(
     val id: String = "", val name: String = "", val icon: String? = null, val color: String? = null,
     val steps: List<Step> = emptyList(), val offName: String = "", val off: List<Step> = emptyList(), val hold: List<Step> = emptyList(),
-    val double: List<Step> = emptyList(), val pic: String? = null,
+    val double: List<Step> = emptyList(), val pic: String? = null, val lit: Cond? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name.trim()).put("steps", array(steps)).apply {
         icon?.let { put("icon", it) }
@@ -50,6 +104,7 @@ data class OwnKey(
         // Always there, so the PC knows this app has them and an empty one means "none".
         put("double", if (double.isEmpty()) JSONObject.NULL else JSONObject().put("steps", array(double)))
         put("pic", pic ?: JSONObject.NULL)
+        put("lit", lit?.json() ?: JSONObject.NULL)
     }
 
     private fun array(s: List<Step>) = JSONArray(s.map { it.json() })
@@ -69,6 +124,8 @@ fun parseSteps(a: JSONArray?): List<Step> = if (a == null) emptyList() else List
     when (val kind = o.optString("do")) {
         "home" -> Step(kind, app = o.str("id"), name = o.str("name") ?: "")
         "web" -> Step(kind, run = o.str("url"), action = o.str("method") ?: "GET", text = o.str("body") ?: "")
+        "if" -> Step(kind, cond = parseCond(o.optJSONObject("when")), then = parseSteps(o.optJSONArray("then")), other = parseSteps(o.optJSONArray("else")))
+        "set" -> Step(kind, name = o.str("name") ?: "", action = o.str("how") ?: "to", text = o.str("to") ?: "")
         "plugin" -> Step(kind, app = o.str("file"), action = o.str("action") ?: "")
         else -> Step(kind, o.optJSONArray("keys").texts(), o.str("file") ?: if (o.isNull("text")) "" else o.optString("text"), o.str("app"), o.str("run"),
         o.str("name") ?: "", o.optInt("ms"), o.str("action") ?: "")
@@ -79,10 +136,22 @@ fun parseLauncherItem(o: JSONObject): LauncherItem {
     val own = o.optJSONObject("own")?.let {
         OwnKey(it.optString("id"), it.optString("name"), it.str("icon"), it.str("color"), parseSteps(it.optJSONArray("steps")),
             it.optJSONObject("off")?.str("name") ?: "", parseSteps(it.optJSONObject("off")?.optJSONArray("steps")),
-            parseSteps(it.optJSONObject("hold")?.optJSONArray("steps")), parseSteps(it.optJSONObject("double")?.optJSONArray("steps")), it.str("pic"))
+            parseSteps(it.optJSONObject("hold")?.optJSONArray("steps")), parseSteps(it.optJSONObject("double")?.optJSONArray("steps")), it.str("pic"), parseCond(it.optJSONObject("lit")))
     }
     return LauncherItem(o.optString("name"), o.optString("kind"), o.str("icon"), o.str("action"),
-        o.str("page") ?: "main", o.str("glyph"), o.str("color"), if (own?.off?.isNotEmpty() == true) o.optBoolean("on") else null, own)
+        o.str("page") ?: "main", o.str("glyph"), o.str("color"), if (own?.off?.isNotEmpty() == true || own?.lit != null) o.optBoolean("on") else null, own,
+        folder = o.str("folder"), count = o.optInt("count"), title = o.str("title"),
+        slider = o.optJSONObject("slider")?.let { Slide(it.optString("id"), it.optString("what"), it.str("app") ?: "", it.str("of") ?: "", it.optBoolean("tall")) })
+}
+
+/** The variables these keys use, to choose from. */
+fun varsOf(items: List<LauncherItem>, rules: List<Rule>): List<String> {
+    val out = sortedSetOf<String>()
+    fun look(c: Cond?) { if (c?.kind == "var") out += c.name }
+    fun look(s: List<Step>) { s.forEach { if (it.kind == "set") out += it.name; look(it.cond); look(it.then); look(it.other) } }
+    items.forEach { i -> i.own?.let { look(it.steps); look(it.off); look(it.hold); look(it.double); look(it.lit) } }
+    rules.forEach { look(it.steps); look(it.only) }
+    return out.toList()
 }
 
 /** The key pages, or null from a PC whose String Deck is older than own keys. */

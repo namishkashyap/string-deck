@@ -35,7 +35,10 @@ def _un45(text: str) -> bytes:
 
 def pack(name: str, items: list, page: dict | None = None) -> list:
     """The texts of the codes. Pictures stay behind: they don't fit."""
-    keys = [{k: v for k, v in a.items() if k not in ("id", "page", "pic")} for a in items]
+    bare = lambda a: {k: v for k, v in a.items() if k not in ("id", "page", "pic")}
+    folders = {a["id"] for a in items if a.get("folder")}
+    keys = [{**bare(a), **({"in": [bare(b) for b in items if b.get("page") == a["id"]]} if a.get("folder") else {})}
+            for a in items if a.get("page") not in folders]
     data = {"name": name, "keys": keys}
     if page and page.get("app"):
         data.update(app=page["app"], app_name=page.get("app_name", ""))
@@ -69,8 +72,13 @@ def unpack(parts) -> dict:
         if z.unconsumed_tail:
             raise wrong
         data = json.loads(text)
-        items = [c for c in (launcher.clean({k: v for k, v in a.items() if k not in ("id", "page", "pic")})
-                             for a in data["keys"][:own_keys.MAX_PER_PAGE] if isinstance(a, dict)) if c]
+        bare = lambda rows: [(c, a) for c, a in ((launcher.clean({k: v for k, v in a.items() if k not in ("id", "page", "pic")}), a)
+                                                 for a in rows[:own_keys.MAX_PER_PAGE] if isinstance(a, dict)) if c]
+        items = []
+        for c, a in bare(data["keys"]):
+            items.append(c)
+            if c.get("folder") and isinstance(a.get("in"), list):   # the keys inside it, which never are folders themselves
+                items += [{**b, "page": c["id"]} for b, _ in bare(a["in"]) if not b.get("folder")]
     except (ValueError, KeyError, TypeError, IndexError, OverflowError, AttributeError, zlib.error, RecursionError):
         raise wrong from None
     if not items:

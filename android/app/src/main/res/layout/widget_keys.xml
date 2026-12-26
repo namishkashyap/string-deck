@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:id="@+id/back" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:src="@drawable/widget_shape" android:tint="#0B0D0F" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="6dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="40dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="8dp" android:maxLines="1" android:ellipsize="end"
+                android:textSize="14sp" android:textColor="#F2F4F5" android:text="String Deck" />
+            <TextView android:id="@+id/when" android:layout_width="wrap_content" android:layout_height="match_parent"
+                android:gravity="center_vertical" android:maxLines="1" android:textSize="12sp" android:textColor="#9AA3AB" />
+            <ImageView android:id="@+id/refresh" android:layout_width="40dp" android:layout_height="40dp" android:padding="10dp"
+                android:src="@drawable/ic_widget_refresh" android:tint="#9AA3AB" android:contentDescription="Refresh" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/keys" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
+        <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:visibility="gone"
+            android:gravity="center" android:padding="8dp" android:textSize="14sp" android:textColor="#9AA3AB" />
+    </LinearLayout>
+</FrameLayout>

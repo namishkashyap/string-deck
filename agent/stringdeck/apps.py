@@ -5,6 +5,7 @@ A launcher item in config.json is one of:
   {"name": "Downloads", "run": "%USERPROFILE%\\Downloads"} a file, folder, program or link
   {"name": "Screen record", "action": "screen_record"}    a built-in key (see KEYS)
   {"name": "Export", "steps": [...], ...}                 a key you made yourself (see keys.py)
+  {"name": "Render", "folder": true, ...}                a folder of keys, or a slider (see keys.py)
 Any of them can also have "page", "icon" and "color".
 """
 import ctypes
@@ -279,6 +280,10 @@ def clean(item) -> dict | None:
     from . import keys  # it needs this module too
     if item.get("steps"):
         return keys.clean(item)
+    if item.get("folder"):
+        return keys.folder(item)
+    if item.get("slider"):
+        return keys.slider(item)
     look = keys.look(item)
     name = str(item.get("name", "")).strip()[:40]
     if item.get("action") in KEYS:

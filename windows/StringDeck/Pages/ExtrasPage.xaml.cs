@@ -27,7 +27,7 @@ public sealed partial class ExtrasPage : Page
     void Load()
     {
         var live = _link.State == LinkState.Live;
-        foreach (var c in new Control[] { SendButton, WebButton, UsbToggle, UsbOpen, HomeOn, HomeOff, ChatButton, LookButton, FolderButton }) c.IsEnabled = live;
+        foreach (var c in new Control[] { SendButton, WebButton, UsbToggle, UsbOpen, HomeOn, HomeOff, ChatButton, LookButton, FolderButton, ClaudeToggle }) c.IsEnabled = live;
         var address = WebAddress();
         WebCard.Description = address == null ? "For an iPhone or another PC on the same Wi-Fi."
             : $"For an iPhone or another PC on the same Wi-Fi: {address}  It asks for the pairing code once.";
@@ -39,6 +39,7 @@ public sealed partial class ExtrasPage : Page
         if (!live) return;
         _ = _link.Command("usb");
         _ = _link.Command("home");
+        _ = _link.Command("claude");
         _ = _link.Command("plugins");
         // Asking to watch is how the channel is read; stop at once so nothing stays connected for this page.
         _ = _link.Command("chat_watch", new JsonObject { ["on"] = true });
@@ -62,9 +63,18 @@ public sealed partial class ExtrasPage : Page
                 var ok = msg["ok"]?.GetValue<bool>() == true;
                 HomeOn.IsEnabled = _link.State == LinkState.Live;
                 var text = msg["message"]?.ToString();
-                if (msg["action"]?.ToString() is "send_files" or "usb_set" or "home" or "home_set" or "chat_set" or "plugins" or "plugin_set" && !string.IsNullOrEmpty(text)) Say(text, ok);
+                if (msg["action"]?.ToString() is "send_files" or "usb_set" or "home" or "home_set" or "chat_set" or "plugins" or "plugin_set" or "claude_set" && !string.IsNullOrEmpty(text)) Say(text, ok);
+                if (msg["action"]?.ToString() == "claude_set" && !ok) _ = _link.Command("claude");
                 if (msg["action"]?.ToString() == "usb_set" && !ok) _ = _link.Command("usb");
                 if (ok && msg["action"]?.ToString() == "home_set") { HomeToken.Password = ""; _ = _link.Command("home"); }
+                break;
+            case "claude_set":
+                _loading = true;
+                ClaudeToggle.IsOn = msg["on"]?.GetValue<bool>() == true;
+                _loading = false;
+                ClaudeCard.Description = msg["problem"]?.ToString() is { Length: > 0 } wrong ? wrong
+                    : "When Claude Code asks for permission, the phone shows what it wants to do, with Allow and Deny."
+                      + (msg["found"]?.GetValue<bool>() == false ? " Claude Code wasn't found on this PC." : "");
                 break;
             case "usb":
                 ShowUsb(msg);
@@ -140,6 +150,30 @@ public sealed partial class ExtrasPage : Page
             return;
         }
         _ = _link.Command("usb_set", new JsonObject { ["on"] = on, ["get"] = on && !_hasAdb });
+    }
+
+    async void OnClaude(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = ClaudeToggle.IsOn;
+        if (on && await new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Answer Claude Code from the phone?",
+            Content = "Every phone paired with this PC can then allow what Claude Code asks for, and that can run any command on this PC.\n\n"
+                + "String Deck adds two hooks to Claude Code's settings file (.claude\\settings.json in your user folder). Switching this off takes them out again. "
+                + "If the phone doesn't answer within a minute, Claude Code asks on the PC as always.",
+            PrimaryButtonText = "Switch on",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        }.ShowAsync() != ContentDialogResult.Primary)
+        {
+            _loading = true;
+            ClaudeToggle.IsOn = false;
+            _loading = false;
+            return;
+        }
+        _ = _link.Command("claude_set", new JsonObject { ["on"] = on });
     }
 
     void OnUsbOpen(object sender, RoutedEventArgs e) => _ = _link.Command("usb_set", new JsonObject { ["on"] = true });

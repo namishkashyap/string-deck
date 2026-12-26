@@ -6,9 +6,13 @@ A custom key in config.json (beside the launcher's app, run and action items):
    "off":  {"name": "...", "steps": [...]},     an on/off key: the second tap does these
    "hold": {"steps": [...]},                    holding the key does these
    "double": {"steps": [...]},                  two quick taps do these
+   "lit": {"is": "muted"},                      the key lights up while this is so (world.py); an on/off key follows it too
    "pic": "3f2a91c07be4d5a6.webp"}              its own picture or GIF in place of the icon (pictures.py)
 Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | sound {"file"} |
-  home {"id": Home Assistant entity, "name"} | web {"url", "method", "body"} | plugin {"file", "action"} | action {"action": one of ACTIONS}.
+  home {"id": Home Assistant entity, "name"} | web {"url", "method", "body"} | plugin {"file", "action"} | action {"action": one of ACTIONS} |
+  if {"when": condition, "then": [steps], "else": [steps]} | set {"name", "how": to|add|flip, "to"} (a variable, see world.py).
+A folder is {"id", "name", "folder": true, ...}: the keys whose "page" is its id are inside it. Folders are on pages, never in each other.
+A slider is {"id", "name", "slider": {"what": volume|brightness|app|home, "app"?, "of"?, "tall"?}, ...} (moved by extras.py).
 Pages of keys are config.json's "key_pages": [{"id": "main", "name": "Keys"}, ...]; a key without "page" is on the first.
 """
 import asyncio
@@ -26,9 +30,11 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 from . import apps as launcher
-from . import pictures, screen
+from . import pictures, screen, world as worlds
 
 MAX_KEYS, MAX_PER_PAGE, MAX_PAGES, MAX_STEPS, MAX_WAIT, MAX_TEXT = 200, 48, 12, 20, 30_000, 2000
+MAX_DEEP = 3         # an if in an if in an if
+NEWER = {"if", "set"}   # steps a phone app from before them can't show, so it can't change their key either
 # What an "action" step can do, besides the built-in shortcut keys. Nothing here can lose work.
 ACTIONS = {"toggle_mute", "vol_up", "vol_down", "play_pause", "next", "prev", "lock", "screen_off", "sleep"}
 MODS = ("ctrl", "shift", "alt", "win")
@@ -49,7 +55,7 @@ def _keys(value) -> list:
     return [m for m in MODS if m in names] + list(dict.fromkeys(k for k in names if k not in MODS))
 
 
-def _step(s) -> dict | None:
+def _step(s, deep: int = 0) -> dict | None:
     if not isinstance(s, dict):
         return None
     do = s.get("do")
@@ -85,13 +91,41 @@ def _step(s) -> dict | None:
             return {"do": "wait", "ms": max(50, min(MAX_WAIT, int(s.get("ms", 500))))}
         except (TypeError, ValueError):
             return None
+    if do == "if" and deep < MAX_DEEP:
+        when, yes, no = worlds.clean(s.get("when")), _steps(s.get("then"), deep + 1), _steps(s.get("else"), deep + 1)
+        return {"do": "if", "when": when, "then": yes, "else": no} if when and (yes or no) else None
+    if do == "set":
+        name, how = str(s.get("name") or "").strip(), s.get("how") if s.get("how") in ("add", "flip") else "to"
+        to = str(s.get("to", "")).strip()[:200]
+        if not worlds.NAME.fullmatch(name) or (how == "add" and worlds.number(to) is None):
+            return None
+        return {"do": "set", "name": name, "how": how, "to": "" if how == "flip" else to}
     if do == "action" and (s.get("action") in ACTIONS or s.get("action") in launcher.KEYS):
         return {"do": "action", "action": s["action"]}
     return None
 
 
-def _steps(value) -> list:
-    return [c for c in (_step(s) for s in (value if isinstance(value, list) else [])[:MAX_STEPS]) if c]
+def _steps(value, deep: int = 0) -> list:
+    return [c for c in (_step(s, deep) for s in (value if isinstance(value, list) else [])[:MAX_STEPS]) if c]
+
+
+def every(steps: list):
+    """Each step, and those inside an if."""
+    for s in steps or []:
+        yield s
+        if s["do"] == "if":
+            yield from every(s["then"])
+            yield from every(s["else"])
+
+
+def newer(item: dict) -> bool:
+    """Does it have steps that an older phone app would lose when it saves the key?"""
+    return any(s["do"] in NEWER for part in parts(item) for s in every(part.get("steps")))
+
+
+def waits(steps: list) -> int:
+    """How long the steps can wait, in ms."""
+    return sum(max(waits(s["then"]), waits(s["else"])) if s["do"] == "if" else s.get("ms", 0) for s in steps)
 
 
 def look(item: dict) -> dict:
@@ -108,13 +142,45 @@ def look(item: dict) -> dict:
     return out
 
 
+def _id(item: dict) -> str:
+    kid = str(item.get("id") or "")
+    return kid if re.fullmatch(r"[0-9a-f]{8}", kid) else secrets.token_hex(4)
+
+
+def folder(item: dict) -> dict | None:
+    name = str(item.get("name", "")).strip()[:40]
+    return {"id": _id(item), "name": name, "folder": True, **look(item)} if name else None
+
+
+def slider(item: dict) -> dict | None:
+    s, name = item.get("slider"), str(item.get("name", "")).strip()[:40]
+    if not isinstance(s, dict) or not name:
+        return None
+    out = {"what": s.get("what")}
+    if out["what"] == "app":
+        out["app"] = str(s.get("app") or "").lower().strip()[:80]
+        if not re.fullmatch(r'system|[^\\/:*?"<>|]+\.exe', out["app"]):
+            return None
+    elif out["what"] == "home":
+        out["of"] = str(s.get("of") or "")
+        if not re.fullmatch(r"(light|media_player|fan|cover)\.[a-z0-9_]{1,120}", out["of"]):
+            return None
+    elif out["what"] not in ("volume", "brightness"):
+        return None
+    if s.get("tall"):
+        out["tall"] = True
+    return {"id": _id(item), "name": name, "slider": out, **look(item)}
+
+
 def clean(item: dict) -> dict | None:
     """A custom key made safe to store, or None."""
     name, steps = str(item.get("name", "")).strip()[:40], _steps(item.get("steps"))
     if not name or not steps:
         return None
-    kid = str(item.get("id") or "")
-    out = {"id": kid if re.fullmatch(r"[0-9a-f]{8}", kid) else secrets.token_hex(4), "name": name, "steps": steps, **look(item)}
+    out = {"id": _id(item), "name": name, "steps": steps, **look(item)}
+    lit = worlds.clean(item.get("lit"))
+    if lit:
+        out["lit"] = lit
     off = item.get("off")
     if isinstance(off, dict) and _steps(off.get("steps")):
         out["off"] = {"name": str(off.get("name", "")).strip()[:40], "steps": _steps(off["steps"])}
@@ -142,9 +208,9 @@ def pages(value) -> list:
 
 def settle(items: list, key_pages: list) -> list:
     """Keys whose page is gone go to the first page, and no two keys share an id."""
-    known, seen = {p["id"] for p in key_pages}, set()
+    pages, folders, seen = {p["id"] for p in key_pages}, {a["id"] for a in items if a.get("folder")}, set()
     for a in items:
-        if a.get("page") and a["page"] not in known:
+        if a.get("page") and a["page"] not in (pages if a.get("folder") else pages | folders):
             del a["page"]
         if a.get("id"):
             while a["id"] in seen:
@@ -166,8 +232,9 @@ def _open(step: dict):
         raise ValueError(f"Couldn't open {target}") from None
 
 
-def _web(step: dict):
+def _web(step: dict, values: dict):
     """Call a web address, like a webhook of IFTTT, Node-RED or n8n."""
+    step = {**step, "url": worlds.fill(step["url"], values, web=True), "body": worlds.fill(step["body"], values)}
     body = step["body"].encode() if step["method"] == "POST" else None
     kind = "application/json" if step["body"].lstrip()[:1] in ("{", "[") else "text/plain; charset=utf-8"
     r = urllib.request.Request(step["url"], body, {"User-Agent": "StringDeck", **({"Content-Type": kind} if body is not None else {})}, method=step["method"])
@@ -179,8 +246,9 @@ def _web(step: dict):
         raise ValueError("The web address can't be reached") from None
 
 
-async def run(steps: list, act):
-    """Do the steps one after the other. [act] runs one of the agent's own commands."""
+async def run(steps: list, act, world=None):
+    """Do the steps one after the other. [act] runs one of the agent's own commands; [world] answers the ifs and keeps the variables."""
+    values = world.vars if world else {}
     loop = asyncio.get_running_loop()
     for i, s in enumerate(steps):
         do = s["do"]
@@ -195,7 +263,7 @@ async def run(steps: list, act):
             else:
                 await loop.run_in_executor(None, screen.combo, s["keys"])
         elif do == "text":
-            await loop.run_in_executor(None, screen.type_text, s["text"])
+            await loop.run_in_executor(None, screen.type_text, worlds.fill(s["text"], values))
         elif do == "open":
             await loop.run_in_executor(None, _open, s)
         elif do == "sound":
@@ -205,9 +273,13 @@ async def run(steps: list, act):
         elif do == "plugin":
             await act("plugin_run", {"file": s["file"], "action": s["action"]})
         elif do == "web":
-            await loop.run_in_executor(None, _web, s)
+            await loop.run_in_executor(None, _web, s, values)
         elif do == "action":
             await act(s["action"] if s["action"] in ACTIONS else "key_" + s["action"], {})
+        elif do == "if" and world:
+            await run(s["then"] if world.check(s["when"]) else s["else"], act, world)
+        elif do == "set" and world:
+            world.set(s["name"], s["how"], worlds.fill(s["to"], values))
 
 
 # ---------- "press it on the PC": reading one shortcut from the PC's keyboard ----------
@@ -363,7 +435,7 @@ def opens(items: list) -> list:
         if a.get("run"):
             out.append(a["run"])
         for part in parts(a):
-            for s in part.get("steps") or []:
+            for s in every(part.get("steps")):
                 if s["do"] == "open":
                     out.append(s.get("run") or s.get("name") or s["app"])
                 elif s["do"] == "web":
@@ -377,8 +449,12 @@ def opens(items: list) -> list:
 
 def types_text(items: list) -> list:
     """Every text these keys type. Shown whole: a text can be a command typed into the Run box."""
-    return list(dict.fromkeys(s["text"] for a in items for part in parts(a)
-                              for s in part.get("steps") or [] if s["do"] == "text"))
+    all_steps = [s for a in items for part in parts(a) for s in every(part.get("steps"))]
+    texts = [s["text"] for s in all_steps if s["do"] == "text"]
+    # A text can also be put together from variables, so what those are set to is shown too.
+    if any("{" in t for t in texts):
+        texts += [f"{{{s['name']}}} = {s['to']}" for s in all_steps if s["do"] == "set" and s["to"]]
+    return list(dict.fromkeys(texts))
 
 
 def layouts(folders: list) -> list:

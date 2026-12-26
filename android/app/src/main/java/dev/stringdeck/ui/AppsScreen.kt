@@ -54,6 +54,11 @@ import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.ContentPasteGo
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Inventory2
@@ -124,6 +129,7 @@ fun keyIcon(item: LauncherItem): ImageVector = item.glyph?.let { GLYPHS[it] } ?:
     "undo" -> Icons.AutoMirrored.Outlined.Undo
     "save" -> Icons.Outlined.Save
     else -> when (item.kind) {
+        "folder" -> Icons.Outlined.Folder
         "link" -> Icons.Outlined.Language
         "run" -> Icons.Outlined.FolderOpen
         "own" -> item.own?.steps?.firstOrNull()?.let(::stepIcon) ?: Icons.Outlined.Bolt
@@ -148,6 +154,8 @@ fun AppKey(
     plain: Boolean = Dock.config.layout.keyStyle == "plain",
     showLabel: Boolean = true,
     labelLines: Int = 1,
+    /** Drawn in place of the icon. */
+    face: (@Composable () -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -182,7 +190,8 @@ fun AppKey(
     ) {
         val scale = if (pressed) 0.92f else 1f
         Box(Modifier.size(iconSize * scale), contentAlignment = Alignment.Center) {
-            if (icon != null && item.pic != null) {
+            if (face != null) face()
+            else if (icon != null && item.pic != null) {
                 KeyPicture(item.icon!!, icon, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
             } else if (icon != null && item.glyph == null) {
                 Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize())
@@ -194,6 +203,22 @@ fun AppKey(
         if (showLabel) {
             Spacer(Modifier.height(6.dp))
             Text(item.name, style = T.label, color = lit?.let(::inkOn) ?: C.textHi, maxLines = labelLines, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** A folder shows what is in it, unless it has an icon or picture of its own. */
+@Composable
+private fun FolderFace(inside: List<LauncherItem>, icons: Map<String, ImageBitmap>) {
+    val s = RoundedCornerShape(8.dp)
+    Column(Modifier.fillMaxSize().clip(s).background(C.textHi.copy(alpha = 0.10f)).padding(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        for (row in 0..1) Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (col in 0..1) Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                inside.getOrNull(row * 2 + col)?.let { x ->
+                    val pic = x.icon?.let { icons[it] }?.takeIf { x.glyph == null }
+                    if (pic != null) Image(pic, null, Modifier.fillMaxSize()) else Icon(keyIcon(x), null, tint = keyColor(x.color) ?: C.textMid, modifier = Modifier.fillMaxSize())
+                }
+            }
         }
     }
 }
@@ -230,6 +255,15 @@ fun AppsScreen(
     /** The page that belongs to the app in front on the PC; it comes into view by itself. */
     follow: String? = null,
 ) {
+    val m = deck.tools
+    // Where the sliders are is asked for only while they can be seen.
+    val watch = items.any { it.slider != null }
+    LifecycleResumeEffect(watch, deck.can("sliders")) {
+        if (watch) send("levels_watch", mapOf("on" to true))
+        onPauseOrDispose { if (watch) send("levels_watch", mapOf("on" to false)) }
+    }
+    var sliding by remember { mutableStateOf<Int?>(null) }        // the slider being changed, or -1 for a new one
+    var foldering by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) }
     var arranging by rememberSaveable { mutableStateOf(false) }
     var adding by rememberSaveable { mutableStateOf(false) }
@@ -243,16 +277,26 @@ fun AppsScreen(
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
     val page = pages[pager.currentPage.coerceIn(0, pages.lastIndex)]
+    // An open folder takes the place of its page's keys, until you go back or its page is left.
+    val folder = m?.folder?.let { id -> items.firstOrNull { it.folder == id } }
+    val here = folder?.folder ?: page.id
+    fun closeFolder() { m?.folder = null }
+    LaunchedEffect(folder?.page, m?.folder) {
+        if (folder == null) { if (items.isNotEmpty()) closeFolder() } else pages.indexOfFirst { it.id == folder.page }.let { if (it >= 0 && it != pager.currentPage) pager.scrollToPage(it) }
+    }
+    BackHandler(folder != null || arranging || editing != null || adding) {
+        when { editing != null -> editing = null; adding -> adding = false; arranging -> arranging = false; else -> closeFolder() }
+    }
     // A page you just made comes into view.
     var known by remember { mutableIntStateOf(pages.size) }
     LaunchedEffect(pages.size) { if (pages.size > known && known > 0 && arranging) pager.animateScrollToPage(pages.lastIndex); known = pages.size }
     // The page for the app in front comes into view, and the one you were on comes back after it.
     var before by rememberSaveable { mutableStateOf<String?>(null) }
-    val busy = arranging || adding || making != null || naming != null || editing != null || layouts || sharing != null || scanning
+    val busy = arranging || adding || making != null || naming != null || editing != null || layouts || sharing != null || scanning || sliding != null || foldering
     LaunchedEffect(follow, busy) {
         if (busy) return@LaunchedEffect
         val to = pages.indexOfFirst { it.id == (follow ?: before) }
-        if (follow != null) { if (to >= 0 && to != pager.currentPage) { if (before == null) before = page.id; pager.animateScrollToPage(to) } }
+        if (follow != null) { if (to >= 0 && to != pager.currentPage) { if (before == null) before = page.id; closeFolder(); pager.animateScrollToPage(to) } }
         else if (before != null) { before = null; if (to >= 0) pager.animateScrollToPage(to) }
     }
     val narrow = isNarrow()
@@ -262,25 +306,30 @@ fun AppsScreen(
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
-            if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = S.gap).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (folder != null) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back to ${pages.firstOrNull { it.id == folder.page }?.name ?: "the page"}", ::closeFolder)
+                Text(folder.name, style = T.title, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = S.gap).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 pages.forEachIndexed { n, p -> Choice(p.name, n == pager.currentPage, icon = if (p.app != null) Icons.Outlined.AutoAwesome else null) { scope.launch { pager.animateScrollToPage(n) } } }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-              HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !arranging && pages.size > 1, pageSpacing = S.gap, key = { pages.getOrNull(it)?.id ?: it }) { n ->
-                val pageId = pages.getOrNull(n)?.id
+              HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !arranging && pages.size > 1 && folder == null, pageSpacing = S.gap, key = { pages.getOrNull(it)?.id ?: it }) { n ->
+                val pageId = pages.getOrNull(n)?.id.let { if (it != null && it == folder?.page) here else it }
                 // Every key gets a stable id (the same app twice gets #2), plus the fixed "Add app" key at the end.
                 val seen = HashMap<String, Int>()
                 val keys = items.withIndex().filter { it.value.page == pageId }.map { (i, it) ->
-                    val base = it.own?.id ?: "${it.name}|${it.icon}|${it.action}"
+                    val base = it.own?.id ?: it.folder ?: it.slider?.id ?: "${it.name}|${it.icon}|${it.action}"
                     val c = (seen[base] ?: 0) + 1
                     seen[base] = c
                     Slot("$base#$c", i, it)
                 } + Slot("+add", -1, null)
-                val rows = ceil(keys.size / cols.toFloat()).toInt().coerceAtLeast(if (narrow) 6 else 3)
+                // A slider takes two places. As many rows as that needs.
+                val size: (Slot) -> Pair<Int, Int> = { s -> s.item?.slider?.let { if (it.tall) 1 to 2 else 2 to 1 } ?: (1 to 1) }
+                val rows = (pack(keys.map(size), cols, keys.size * 2 + 2).maxOfOrNull { c -> c?.let { it.y + it.h } ?: 0 } ?: 1).coerceAtLeast(if (narrow) 6 else 3)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val keyH = (maxHeight - S.gap * (rows - 1)) / rows
                     DragGrid(
-                        items = keys, keyOf = { it.key }, sizeOf = { 1 to 1 }, cols = cols, rows = rows,
+                        items = keys, keyOf = { it.key }, sizeOf = size, cols = cols, rows = rows,
                         editing = arranging, onStartEditing = { arranging = true },
                         onCommit = { now ->
                             val before = keys.map { it.key }
@@ -296,10 +345,12 @@ fun AppsScreen(
                             AddKey({ adding = true; loadInstalled(false) }, Modifier.fillMaxSize())
                         } else items.getOrNull(i)?.let { item ->
                             Box(Modifier.fillMaxSize()) {
-                                AppKey(item, item.icon?.let { icons[it] }, { if (arranging) editing = i else send("launch", mapOf("index" to i)) },
+                                if (item.slider != null) SliderKey(item, m?.levels?.get(item.slider.id), arranging, send, { editing = i }, Modifier.fillMaxSize())
+                                else AppKey(item, item.icon?.let { icons[it] }, { if (arranging) editing = i else if (item.folder != null) m?.folder = item.folder else send("launch", mapOf("index" to i)) },
                                     Modifier.fillMaxSize(), onLongClick = if (!arranging && item.own?.hold?.isNotEmpty() == true) ({ send("launch", mapOf("index" to i, "hold" to true)) }) else null,
                                     onDouble = if (!arranging && item.own?.double?.isNotEmpty() == true) ({ send("launch", mapOf("index" to i, "how" to "double")) }) else null,
-                                    iconSize = (keyH * 0.4f).coerceIn(28.dp, 56.dp), labelLines = if (keyH >= 92.dp) 2 else 1)
+                                    iconSize = (keyH * 0.4f).coerceIn(28.dp, 56.dp), labelLines = if (keyH >= 92.dp) 2 else 1,
+                                    face = if (item.folder != null && item.glyph == null && item.pic == null) ({ FolderFace(items.filter { it.page == item.folder && it.slider == null }, icons) }) else null)
                                 if (arranging) Box(
                                     Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).background(C.surface)
                                         .border(1.dp, C.line, CircleShape).clickable(role = Role.Button) { send("remove_app", mapOf("index" to i)) },
@@ -317,8 +368,10 @@ fun AppsScreen(
                 ) {
                     Text(if (deck.pages == null) "Drag keys to reorder · tap one to edit" else "Drag to reorder, tap to edit", style = T.text, color = C.textMid,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(horizontal = 14.dp))
-                    if (deck.can("share")) IconButton(Icons.Outlined.QrCode2, "Share this page") { sharing = mapOf("page" to page.id) }
-                    if (deck.pages != null) {
+                    if (deck.can("share")) IconButton(Icons.Outlined.QrCode2, if (folder != null) "Share this folder" else "Share this page") {
+                        sharing = if (folder != null) mapOf("index" to items.indexOf(folder)) else mapOf("page" to page.id)
+                    }
+                    if (deck.pages != null && folder == null) {
                         IconButton(Icons.Outlined.Edit, "Name this page") { naming = page }
                         IconButton(Icons.Outlined.CreateNewFolder, "New page") { naming = KeyPage("", "") }
                         IconButton(Icons.Outlined.Inventory2, "Save or load all keys") { layouts = true }
@@ -331,31 +384,36 @@ fun AppsScreen(
         }
         editing?.let { i ->
             items.getOrNull(i)?.let { item ->
-                val here = items.indices.filter { items[it].page == item.page }
-                EditKey(item, here.indexOf(i), here.size, item.icon?.let { icons[it] },
-                    move = { to -> here.getOrNull(to)?.let { send("move_app", mapOf("index" to i, "to" to it)); editing = it } },
-                    change = if (deck.pages == null) null else ({ making = i; editing = null }),
+                val beside = items.indices.filter { items[it].page == item.page }
+                EditKey(item, beside.indexOf(i), beside.size, item.icon?.let { icons[it] },
+                    move = { to -> beside.getOrNull(to)?.let { send("move_app", mapOf("index" to i, "to" to it)); editing = it } },
+                    change = if (deck.pages == null) null else ({ if (item.slider != null) sliding = i else making = i; editing = null }),
                     pages = pages.filter { it.id != item.page },
+                    folders = if (item.folder != null) emptyList() else items.filter { it.folder != null && it.folder != item.page },
                     toPage = { p -> send("key_page", mapOf("index" to i, "page" to p)); editing = null },
                     share = if (deck.can("share")) ({ sharing = mapOf("index" to i); editing = null }) else null,
                     remove = { send("remove_app", mapOf("index" to i)); editing = null },
                     close = { editing = null })
             }
         }
-        if (adding) AddSheet(installed, icons, requestIcon, { loadInstalled(true) }, { a, args -> send(a, if (deck.pages == null) args else args + ("page" to page.id)) },
-            make = if (deck.pages == null) null else ({ adding = false; making = -1 }), arrange = { adding = false; arranging = true },
+        if (adding) AddSheet(installed, icons, requestIcon, { loadInstalled(true) }, { a, args -> send(a, if (deck.pages == null) args else args + ("page" to here)) },
+            make = if (deck.pages == null) null else ({ adding = false; making = -1 }),
+            folder = if (deck.can("folders") && folder == null) ({ adding = false; foldering = true }) else null,
+            slider = if (deck.can("sliders")) ({ adding = false; sliding = -1 }) else null, arrange = { adding = false; arranging = true },
             pagesFor = if (deck.tools?.features?.contains("follow") == true) ({ adding = false; packs = true }) else null,
             scan = if (deck.can("share")) ({ adding = false; scanning = true }) else null, close = { adding = false })
         if (packs) PackSheet(deck, pages, { p -> packs = false; naming = p }) { packs = false }
         making?.let { i ->
             val item = items.getOrNull(i)
-            KeyEditor(item, i.takeIf { it >= 0 }, item?.page ?: page.id, item?.icon?.let { icons[it] }, deck, installed, icons, requestIcon,
+            KeyEditor(item, i.takeIf { it >= 0 }, item?.page ?: here, item?.icon?.let { icons[it] }, deck, installed, icons, requestIcon,
                 { loadInstalled(false) }) { making = null }
         }
+        sliding?.let { i -> SliderSheet(items.getOrNull(i), i.takeIf { it >= 0 }, items.getOrNull(i)?.page ?: here, deck) { sliding = null } }
+        if (foldering) FolderSheet(page.id, deck) { foldering = false }
         naming?.let { p -> PageSheet(p.takeIf { it.id.isNotEmpty() }, items.none { it.page == p.id }, deck) { naming = null } }
         if (layouts) LayoutSheet(deck) { layouts = false }
         sharing?.let { ShareSheet(deck, it) { sharing = null } }
-        if (scanning) ScanSheet(deck, page.id) { scanning = false }
+        if (scanning) ScanSheet(deck, here) { scanning = false }
     }
 }
 
@@ -387,27 +445,28 @@ private fun ClipPanel(clip: Clip?, copyToPhone: (String) -> Unit, openClipboard:
 
 /** Long-press menu for a key: move it or take it off. */
 @Composable
-private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitmap?, move: (Int) -> Unit, change: (() -> Unit)?, pages: List<KeyPage>,
+private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitmap?, move: (Int) -> Unit, change: (() -> Unit)?, pages: List<KeyPage>, folders: List<LauncherItem>,
                     toPage: (String) -> Unit, share: (() -> Unit)?, remove: () -> Unit, close: () -> Unit) {
     Scrim(close) {
         Card(Modifier.width(360.dp).verticalScroll(rememberScrollState()), padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppKey(item, icon, {}, Modifier.size(72.dp), showLabel = false, iconSize = 40.dp)
+                if (item.slider == null) AppKey(item, icon, {}, Modifier.size(72.dp), showLabel = false, iconSize = 40.dp)
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text(item.name, style = T.title, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Key ${index + 1} of $count", style = T.label, color = C.textMid)
+                    Text(if (item.folder != null) "Folder. Removing it puts its ${item.count} keys on the page" else "${if (item.slider != null) "Slider" else "Key"} ${index + 1} of $count", style = T.label, color = C.textMid)
                 }
                 IconButton(Icons.Outlined.Close, "Close", onClick = close)
             }
             Spacer(Modifier.height(16.dp))
             if (change != null) {
-                ActionTile(Icons.Outlined.Edit, if (item.own != null) "Edit what it does" else "Name, icon and colour", change, Modifier.fillMaxWidth())
+                ActionTile(Icons.Outlined.Edit, if (item.own != null || item.slider != null) "Edit what it does" else "Name, icon and colour", change, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
             }
-            if (pages.isNotEmpty()) {
+            if (pages.isNotEmpty() || folders.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Move to", style = T.text, color = C.textMid)
+                    folders.forEach { f -> Choice(f.name, false, icon = Icons.Outlined.Folder) { toPage(f.folder!!) } }
                     pages.forEach { p -> Choice(p.name, false) { toPage(p.id) } }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -435,6 +494,8 @@ private fun AddSheet(
     refresh: () -> Unit,
     send: Send,
     make: (() -> Unit)?,
+    folder: (() -> Unit)?,
+    slider: (() -> Unit)?,
     arrange: () -> Unit,
     pagesFor: (() -> Unit)?,
     scan: (() -> Unit)?,
@@ -487,16 +548,15 @@ private fun AddSheet(
                 Column(place) {
                     if (make != null) {
                         PrimaryButton("Make your own key", make, Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(if (pagesFor != null) 8.dp else 12.dp))
+                        Spacer(Modifier.height(8.dp))
                     }
-                    if (pagesFor != null) {
-                        ActionTile(Icons.Outlined.AutoAwesome, "Pages for your apps", pagesFor, Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(if (scan != null) 8.dp else 12.dp))
-                    }
-                    if (scan != null) {
-                        ActionTile(Icons.Outlined.QrCodeScanner, "Scan keys from another phone", scan, Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(12.dp))
-                    }
+                    // Two beside each other, so the ready-made keys below keep their room.
+                    listOf(listOfNotNull(slider?.let { Triple(Icons.Outlined.Tune, "Slider", it) }, folder?.let { Triple(Icons.Outlined.CreateNewFolder, "Folder", it) }),
+                        listOfNotNull(pagesFor?.let { Triple(Icons.Outlined.AutoAwesome, "App pages", it) }, scan?.let { Triple(Icons.Outlined.QrCodeScanner, "Scan keys", it) }))
+                        .filter { it.isNotEmpty() }.forEach { row ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { (i, name, go) -> ActionTile(i, name, go, Modifier.weight(1f)) } }
+                            Spacer(Modifier.height(8.dp))
+                        }
                     Text("Ready-made keys", style = T.section, color = C.textHi)
                     Text("Shortcuts the PC presses for you.", style = T.label, color = C.textMid)
                     Spacer(Modifier.height(8.dp))
@@ -510,6 +570,27 @@ private fun AddSheet(
                     }
                 }
             })
+        }
+    }
+}
+
+/** Name a new folder. Its icon and colour come later, like any key's. */
+@Composable
+private fun FolderSheet(page: String, deck: KeyDeck, close: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    BackHandler { close() }
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Scrim(close) {
+            Card(Modifier.padding(12.dp).width(420.dp), padding = 20.dp) {
+                Text(error ?: "New folder", style = T.title, color = if (error != null) C.hot else C.textHi)
+                Spacer(Modifier.height(10.dp))
+                Field("Name", name, { name = it.take(40); error = null })
+                Spacer(Modifier.height(8.dp))
+                Text("Open it and add keys, or move keys into it from their menu.", style = T.text, color = C.textMid)
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("Add", { deck.ask("folder_add", mapOf("name" to name.trim(), "page" to page)) { bad -> error = bad; if (bad == null) close() } }, Modifier.width(112.dp), enabled = name.isNotBlank())
+            }
         }
     }
 }

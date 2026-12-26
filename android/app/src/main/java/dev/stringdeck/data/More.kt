@@ -44,12 +44,13 @@ data class Notes(val on: Boolean = false, val hidden: List<String> = emptyList()
 data class Rule(
     val id: String = "", val name: String = "", val on: Boolean = true, val event: String = "", val app: String = "", val appName: String = "",
     val time: String = "09:00", val days: Set<Int> = (0..6).toSet(), val steps: List<Step> = emptyList(),
-    val open: String? = null, val saver: Boolean = false, val wake: Boolean = false, val text: String = "",
+    val open: String? = null, val saver: Boolean = false, val wake: Boolean = false, val text: String = "", val only: Cond? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name.ifBlank { summary }.take(40)).put("on", on)
         .put("when", JSONObject().put("event", event).put("app", app).put("app_name", appName).put("time", time).put("days", JSONArray(days.sorted())))
         .put("steps", JSONArray(steps.map { it.json() }))
         .put("phone", JSONObject().put("open", open ?: "").put("saver", saver).put("wake", wake).put("text", text.trim()))
+        .put("only", only?.json() ?: JSONObject.NULL)
 
     val ready get() = event.isNotEmpty() && (event !in setOf("app_front", "app_leave") || app.isNotEmpty()) &&
         (steps.isNotEmpty() || open != null || saver || wake || text.isNotBlank())
@@ -65,7 +66,8 @@ data class Rule(
 
     /** What it does, in a few words. */
     val does: String get() = (steps.map { it.label } + listOfNotNull(open?.let { "show ${RULE_PAGES[it] ?: it}" }, "wake the phone".takeIf { wake },
-        "phone to power saver".takeIf { saver }, "say “${text.trim()}”".takeIf { text.isNotBlank() })).joinToString(", ").replaceFirstChar { it.uppercase() }
+        "phone to power saver".takeIf { saver }, "say “${text.trim()}”".takeIf { text.isNotBlank() })).joinToString(", ").replaceFirstChar { it.uppercase() } +
+        (only?.let { ", only if ${it.label}" } ?: "")
 }
 
 val DAYS = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
@@ -89,6 +91,9 @@ data class Thing(val id: String, val name: String, val kind: String, val on: Boo
 data class AddOn(val file: String, val name: String, val actions: List<String>)
 data class ChatLine(val id: String, val name: String, val color: String?, val text: String, val note: String?, val mod: Boolean)
 data class Chat(val channel: String = "", val state: String = "off", val items: List<ChatLine> = emptyList())
+
+/** Something Claude Code on the PC wants to do. [whole] is false when [text] is only its start. [left] is seconds. */
+data class ClaudeAsk(val id: String, val title: String, val text: String, val whole: Boolean, val where: String, val left: Int)
 
 /** What a rule asks this phone to do. */
 data class PhoneDo(val at: Long, val rule: String, val open: String?, val saver: Boolean, val wake: Boolean, val text: String?)
@@ -120,6 +125,10 @@ class More(context: Context) {
     var homeSet by mutableStateOf<Boolean?>(null)
     var addOns by mutableStateOf<List<AddOn>?>(null)
     var chat by mutableStateOf(Chat())
+    var levels by mutableStateOf<Map<String, Level>>(emptyMap())
+    var claude by mutableStateOf<List<ClaudeAsk>>(emptyList())
+    /** The folder of keys that is open on the Apps page. */
+    var folder by mutableStateOf<String?>(null)
     var todo by mutableStateOf<PhoneDo?>(null)
     var banner by mutableStateOf<Banner?>(null)
     /** A linked page of keys also comes up while Home is showing. */
@@ -129,7 +138,7 @@ class More(context: Context) {
 
     fun changeFromHome(on: Boolean) { fromHome = on; prefs.edit().putBoolean("from_home", on).apply() }
 
-    fun left() { mixer = null; things = emptyList(); homeSet = null; addOns = null; chat = Chat(); front = null; notes = Notes(notes.on, notes.hidden) }
+    fun left() { mixer = null; levels = emptyMap(); claude = emptyList(); things = emptyList(); homeSet = null; addOns = null; chat = Chat(); front = null; notes = Notes(notes.on, notes.hidden) }
 
     /** True when the message was one of these. [icon] asks the PC for an app's icon. */
     fun handle(j: JSONObject, icon: (String) -> Unit): Boolean {
@@ -175,6 +184,11 @@ class More(context: Context) {
             "plugins" -> addOns = j.optJSONArray("items").each().filter { it.optBoolean("on") }.map { AddOn(it.optString("file"), it.optString("name"), it.optJSONArray("actions").texts()) }
             "chat" -> chat = Chat(j.optString("channel"), j.optString("state"), j.optJSONArray("items").each().map(::line))
             "chat_line" -> line(j).let { l -> if (chat.items.none { it.id == l.id }) chat = chat.copy(items = (chat.items + l).takeLast(100)) }
+            "levels" -> j.optJSONObject("items")?.let { o ->
+                levels = o.keys().asSequence().associateWith { k -> o.getJSONObject(k).let { Level(if (it.isNull("level")) null else it.optInt("level"), it.optBoolean("on")) } }
+            }
+            "claude" -> claude = j.optJSONArray("asks").each().map { ClaudeAsk(it.optString("id"), it.optString("title"), it.optString("text"), it.optBoolean("whole"), it.optString("where"), it.optInt("left")) }
+            "claude_note" -> if (banner?.alert != true) banner = Banner(System.nanoTime(), j.optString("title"), j.optString("text"), null, false, "")
             "file_piece" -> piece?.invoke(j)
             else -> return false
         }
@@ -189,7 +203,7 @@ class More(context: Context) {
         val p = o.optJSONObject("phone") ?: JSONObject()
         return Rule(o.optString("id"), o.optString("name"), o.optBoolean("on"), w.optString("event"), w.str("app") ?: "", w.str("app_name") ?: "",
             w.str("time") ?: "09:00", w.optJSONArray("days")?.let { a -> List(a.length()) { a.optInt(it) }.toSet() } ?: (0..6).toSet(), parseSteps(o.optJSONArray("steps")),
-            p.str("open"), p.optBoolean("saver"), p.optBoolean("wake"), p.str("text") ?: "")
+            p.str("open"), p.optBoolean("saver"), p.optBoolean("wake"), p.str("text") ?: "", parseCond(o.optJSONObject("only")))
     }
 }
 

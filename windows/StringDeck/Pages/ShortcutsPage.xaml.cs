@@ -23,7 +23,9 @@ public sealed partial class ShortcutsPage : Page
         public string? App, Action;
         /// <summary>The key as the agent sent it: its page, look and steps, which this page doesn't change.</summary>
         public JsonObject? Raw;
-        public bool Own => Raw?["steps"] != null;
+        public bool Folder => Raw?["folder"] != null;
+        public bool Slider => Raw?["slider"] != null;
+        public bool Own => Raw?["steps"] != null || Folder || Slider;
         public TextBox Name = new() { Header = "Name", MaxLength = 40 };
         public TextBox? Run;
         public string? IconKey => AppCatalog.KeyOf(App, Run?.Text.Trim());
@@ -251,7 +253,8 @@ public sealed partial class ShortcutsPage : Page
     }
 
     FrameworkElement Glyph(Item it, double size) =>
-        it.Own ? new FontIcon { Glyph = "\uE945", FontSize = size * 0.8 }
+        it.Folder || it.Slider ? new FontIcon { Glyph = it.Folder ? "\uE8B7" : "\uE9E9", FontSize = size * 0.8 }
+        : it.Own ? new FontIcon { Glyph = "\uE945", FontSize = size * 0.8 }
         : it.Action != null ? new FontIcon { Glyph = KeyGlyphs.GetValueOrDefault(it.Action, "\uE765"), FontSize = size * 0.8 }
         : AppCatalog.Icon(it.IconKey) is { } bmp ? new Image { Source = bmp, Width = size, Height = size }
         : new FontIcon { Glyph = it.Run?.Text.Contains("://") == true ? "\uE774" : "\uE8A5", FontSize = size * 0.8 };
@@ -323,7 +326,8 @@ public sealed partial class ShortcutsPage : Page
         {
             detail = new TextBlock
             {
-                Text = it.Own ? "Your own key. Change what it does on the phone: hold a key on the Apps page, then tap this one." : it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
+                Text = it.Folder ? "A folder. Open it on the phone to see and change the keys inside." : it.Slider ? "A slider. Change what it moves on the phone: hold a key on the Apps page, then tap this one."
+                    : it.Own ? "Your own key. Change what it does on the phone: hold a key on the Apps page, then tap this one." : it.App != null ? "App on this PC" : $"Key · {_keyNames.GetValueOrDefault(it.Action!, it.Action!)}",
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 6), TextWrapping = TextWrapping.Wrap,
             };

@@ -1,7 +1,8 @@
 """WebSocket server the phone and the Windows app connect to, plus a UDP responder so phones can find the PC.
 
 Protocol (JSON text frames):
-  client -> {"type":"hello","code":"123456","app":"stringdeck-android/0.2","role":"dock"|"admin"}
+  client -> {"type":"hello","code":"123456","app":"stringdeck-android/0.2","role":"dock"|"admin"|"widget"}
+            (a widget on the phone's home screen comes for a moment: it is no phone that joined)
             (code is the 6-digit pairing code, or the key a phone got by asking to pair, below)
   agent  -> {"type":"welcome", ...PC info...}   or {"type":"denied","reason":...}
 Pair by asking (no code typed): client -> {"type":"pair_request","name":"Pixel 7a"}
@@ -22,6 +23,9 @@ Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key"
   client -> launch{index, how: hold|double?}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
   get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
             add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles, cols?, rows?}
+  Folders and sliders: item kind "folder" ("folder": its id, which is the "page" of the keys inside; "count") and "slider" ("slider": see keys.py);
+  client -> folder_add{name, page, icon?, color?}, slider_set{page, item, index?}; levels_watch, slide: extras.py. hello's "can" lists what the
+  phone app knows ("if", "folders", "sliders", "claude"), so an older one can't spoil a key it can't show.
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
   client -> set_clipboard{text, paste?}
 Files: client -> file_begin{name,size} -> {"type":"file_ready","id"}, file_chunk{id,data(base64)}, file_end{id}
@@ -57,13 +61,14 @@ from websockets.exceptions import ConnectionClosed
 from . import config as config_store
 from . import apps as launcher
 from . import keys as own_keys
+from . import world as worlds
 from . import brightness, clipboard, controls, dockconfig, fps, media, meeting, obs, overlay, pcinfo, pictures, qrshare, screen, usb, wallpaper, webpage
 from .assistant import Assistant
 from .extras import FEATURES, Extras
 from .sensors import SensorThread, Stats
 
 VERSION = "0.7.1-beta.3"
-ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set", "usb", "usb_set"}
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set", "usb", "usb_set", "claude", "claude_set"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
 LAYOUTS = INBOX / "Layouts"
@@ -71,7 +76,7 @@ MAX_FILE = 2 * 2**30
 
 
 # Commands that can run for seconds: a key's steps (with waits), and waiting for a shortcut on the PC's keyboard.
-TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try", "home", "home_tap", "home_set", "plugins", "plugin_run", "usb_set"}
+TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try", "home", "home_tap", "home_set", "plugins", "plugin_run", "usb_set", "slide", "slide_tap"}
 
 
 class Client:
@@ -80,6 +85,7 @@ class Client:
         self.since = time.time()
         self.stream = False  # its Stream page is showing
         self.picture = bytearray()  # a key's picture on its way from this phone
+        self.can = set()  # what this phone's app says it knows
         self.tiles = None  # the Home tiles this phone's app can draw; None = an app that doesn't say
 
 
@@ -103,6 +109,7 @@ class Agent:
             self.cfg["launcher_seeded"] = True
         self.cfg["key_pages"] = own_keys.pages(self.cfg.get("key_pages"))
         self.cfg["apps"] = own_keys.settle([c for c in (launcher.clean(a) for a in self.cfg["apps"]) if c], self.cfg["key_pages"])
+        self.lit = {}               # id of a key with "lit" -> is it so now
         self.key_on = set()         # ids of the on/off keys that are on
         self._key_runs = {}         # id of a key whose steps are running -> (task, how long its waits are)
         self._recording = None      # the client whose key editor waits for a shortcut
@@ -126,6 +133,8 @@ class Agent:
         self.broadcast = broadcast
         self.nobody = Client(None, "", "rule", "dock")   # a rule does its steps without a phone
         self.more = Extras(self, INBOX)
+        self.world = worlds.World(self, self._launcher_soon)
+        self._launcher_due = False
         self.usb = usb.Usb(self.cfg, lambda: config_store.save(self.cfg), lambda: self._send_all(json.dumps(self.usb.state()), "admin"))
         pictures.tidy({a.get("pic") for a in self.cfg["apps"]})
 
@@ -196,18 +205,45 @@ class Agent:
         items = []
         for a in self.cfg["apps"]:
             run = a.get("run", "")
-            kind = "own" if a.get("steps") else "key" if a.get("action") else "app" if a.get("app") else "link" if "://" in run or run.endswith(":") else "run"
-            it = {"name": a["name"], "kind": kind, "icon": launcher.icon_key(a), "action": a.get("action"),
+            kind = "own" if a.get("steps") else "folder" if a.get("folder") else "slider" if a.get("slider") else "key" if a.get("action") else "app" if a.get("app") else "link" if "://" in run or run.endswith(":") else "run"
+            it = {"name": worlds.fill(a["name"], self.world.vars), "kind": kind, "icon": launcher.icon_key(a), "action": a.get("action"),
                   "page": a.get("page", "main"), "glyph": None if a.get("pic") else a.get("icon"), "color": a.get("color")}
             if kind == "own":
-                on = a["id"] in self.key_on
-                it.update(on=on, own=a)
+                on = self._key_is_on(a)
+                it.update(on=on, own=a, **({"lit": True} if a.get("lit") else {}))
                 if on and a.get("off", {}).get("name"):
-                    it["name"] = a["off"]["name"]
+                    it["name"] = worlds.fill(a["off"]["name"], self.world.vars)
+            elif kind == "folder":
+                it.update(folder=a["id"], title=a["name"], count=sum(b.get("page") == a["id"] for b in self.cfg["apps"]))
+            elif kind == "slider":
+                it.update(slider={**a["slider"], "id": a["id"]}, title=a["name"])
             items.append(it)
         return json.dumps({"type": "launcher", "items": items, "pages": self.cfg["key_pages"]})
 
+    def _key_is_on(self, a: dict) -> bool:
+        """An on/off key follows what really is so on the PC when it has a condition for it, else its own last tap."""
+        return self.lit.get(a["id"], False) if a.get("lit") else a["id"] in self.key_on
+
+    def _look_lit(self) -> bool:
+        """Which keys are lit now. True when that changed."""
+        now = {a["id"]: self.world.check(a["lit"]) for a in self.cfg["apps"] if a.get("lit")}
+        changed, self.lit = now != self.lit, now
+        return changed
+
+    def _launcher_soon(self):
+        """A variable changed: save it and show it, once for a burst of changes."""
+        if not self._launcher_due:
+            self._launcher_due = True
+
+            def send():
+                self._launcher_due = False
+                config_store.save(self.cfg)
+                self._look_lit()
+                self._send_all(self.launcher_msg())
+            asyncio.get_running_loop().call_later(0.1, send)
+
     def _launcher_changed(self):
+        self._look_lit()
         config_store.save(self.cfg)
         self._send_all(self.launcher_msg())
         self._send_all(json.dumps({"type": "apps", "items": [a["name"] for a in self.cfg["apps"]]}))
@@ -238,7 +274,7 @@ class Agent:
             broadcast([c.ws], self.dock_msg(c))
 
     def clients_msg(self) -> str:
-        items = [{"ip": c.ip, "app": c.app, "since": int(c.since)} for c in self.clients.values() if c.role != "admin"]
+        items = [{"ip": c.ip, "app": c.app, "since": int(c.since)} for c in self.clients.values() if c.role == "dock"]
         return json.dumps({"type": "clients", "items": items})
 
     def _send_all(self, text: str, role: str = None):
@@ -289,16 +325,19 @@ class Agent:
 
     def _room_on(self, page) -> dict:
         """{"page": id} for a key that goes there ({} for the first page), after checking there is room."""
-        page = page if any(p["id"] == page for p in self.cfg["key_pages"]) else "main"
+        page = page if any(p["id"] == page for p in self.cfg["key_pages"]) or self._folder(page) else "main"
         if len(self.cfg["apps"]) >= own_keys.MAX_KEYS or \
                 sum(a.get("page", "main") == page for a in self.cfg["apps"]) >= own_keys.MAX_PER_PAGE:
-            raise ValueError("This page is full. Add another page")
+            raise ValueError("This folder is full" if self._folder(page) else "This page is full. Add another page")
         return {} if page == "main" else {"page": page}
 
-    def _own_index(self, args: dict) -> int:
+    def _folder(self, fid) -> dict | None:
+        return next((a for a in self.cfg["apps"] if a.get("folder") and a["id"] == fid), None)
+
+    def _own_index(self, args: dict, part: str = "steps") -> int:
         """Which key is being changed: by its id, since another phone may have moved the keys meanwhile."""
         kid = (args.get("item") or {}).get("id")
-        i = next((i for i, a in enumerate(self.cfg["apps"]) if a.get("steps") and a["id"] == kid), None)
+        i = next((i for i, a in enumerate(self.cfg["apps"]) if a.get(part) and a["id"] == kid), None)
         if i is None:
             raise ValueError("That key is gone")
         return i
@@ -310,8 +349,8 @@ class Agent:
             if waits >= 2000:
                 task.cancel()
             return False
-        task = asyncio.ensure_future(own_keys.run(steps, lambda action, args: self.run_cmd(client, action, args)))
-        self._key_runs[kid] = task, sum(s.get("ms", 0) for s in steps)
+        task = asyncio.ensure_future(own_keys.run(steps, lambda action, args: self.run_cmd(client, action, args), self.world))
+        self._key_runs[kid] = task, own_keys.waits(steps)
         try:
             await asyncio.wait([task])
             if task.cancelled():
@@ -326,7 +365,8 @@ class Agent:
         if how in ("hold", "double") and item.get(how):
             await self._run_steps(client, kid, item[how]["steps"])
         elif item.get("off"):
-            on = kid in self.key_on
+            self._look_lit()   # what is so right now, not at the last look
+            on = self._key_is_on(item)
             if not await self._run_steps(client, kid, item["off"]["steps"] if on else item["steps"]):
                 return None
             (self.key_on.discard if on else self.key_on.add)(kid)
@@ -385,6 +425,8 @@ class Agent:
             return controls.cancel_shutdown()
         if action == "launch":
             item = self.cfg["apps"][int(args["index"])]
+            if item.get("folder") or item.get("slider"):
+                raise ValueError("Update String Deck on this phone to use folders and sliders")
             if item.get("steps"):
                 return await self._press(client, item, "hold" if args.get("hold") else str(args.get("how", "")))
             return await blocking(launcher.launch, item)
@@ -417,6 +459,11 @@ class Agent:
             return f"Added {launcher.KEYS[args['action']][0]}"
         if action == "remove_app":
             gone = self.cfg["apps"].pop(int(args["index"]))
+            if gone.get("folder"):   # its keys come out of it, onto the page it was on
+                for a in self.cfg["apps"]:
+                    if a.get("page") == gone["id"]:
+                        a.pop("page")
+                        a.update({"page": gone["page"]} if gone.get("page") else {})
             self._launcher_changed()
             return f"Removed {gone['name']}"
         if action == "move_app":
@@ -435,7 +482,9 @@ class Agent:
                 self.cfg["apps"].append(item)
             else:
                 i = self._own_index(args)
-                for k in ("double", "pic"):   # a phone app from before these leaves them out: they stay
+                if own_keys.newer(self.cfg["apps"][i]) and "if" not in client.can:
+                    raise ValueError("Update String Deck on this phone to change this key")
+                for k in ("double", "pic", "lit"):   # a phone app from before these leaves them out: they stay
                     if k not in args["item"] and self.cfg["apps"][i].get(k) and not (k == "pic" and item.get("icon")):
                         item[k] = self.cfg["apps"][i][k]
                 item["id"] = self.cfg["apps"][i]["id"]
@@ -444,6 +493,28 @@ class Agent:
             own_keys.settle(self.cfg["apps"], self.cfg["key_pages"])
             self._launcher_changed()
             return f"Saved {item['name']}"
+        if action == "folder_add":
+            item = own_keys.folder({k: args.get(k) for k in ("name", "icon", "color")})
+            if not item:
+                raise ValueError("A folder needs a name")
+            if self._folder(args.get("page")):
+                raise ValueError("A folder can't be inside another one")
+            self.cfg["apps"].append({**item, **self._room_on(args.get("page"))})
+            self._launcher_changed()
+            return None
+        if action == "slider_set":
+            item = own_keys.slider({**(args.get("item") or {}), "page": args.get("page")})
+            if not item:
+                raise ValueError("A slider needs a name and something to move")
+            if args.get("index") is None:
+                item["id"] = secrets.token_hex(4)
+                self.cfg["apps"].append({**item, **self._room_on(args.get("page"))})
+            else:
+                self.cfg["apps"][self._own_index(args, "slider")] = item
+            own_keys.settle(self.cfg["apps"], self.cfg["key_pages"])
+            self._launcher_changed()
+            self.more.levels_soon()
+            return None
         if action == "set_look":  # the name, icon and colour of any key
             i = int(args["index"])
             old = self.cfg["apps"][i]
@@ -469,6 +540,8 @@ class Agent:
             return None
         if action == "key_page":  # move a key to another page
             i = int(args["index"])
+            if self.cfg["apps"][i].get("folder") and self._folder(args.get("page")):
+                raise ValueError("A folder can't be inside another one")
             page = self._room_on(args.get("page"))
             item = self.cfg["apps"].pop(i)
             item.pop("page", None)
@@ -513,9 +586,12 @@ class Agent:
             if args.get("index") is not None:
                 items, page = [self.cfg["apps"][int(args["index"])]], None
                 name = items[0]["name"]
+                items += [a for a in self.cfg["apps"] if items[0].get("folder") and a.get("page") == items[0]["id"]]
             else:
                 page = next((p for p in self.cfg["key_pages"] if p["id"] == args.get("page")), self.cfg["key_pages"][0])
                 items, name = [a for a in self.cfg["apps"] if a.get("page", "main") == page["id"]], page["name"]
+                inside = {a["id"] for a in items if a.get("folder")}
+                items += [a for a in self.cfg["apps"] if a.get("page") in inside]
             if not items:
                 raise ValueError("There are no keys on this page")
             return {"type": "share", "name": name, "parts": qrshare.pack(name, items, page), "keys": [a["name"] for a in items],
@@ -527,8 +603,14 @@ class Agent:
         if action == "share_add":   # one key joins the page the phone is on; more get a page of their own
             got = qrshare.unpack(args.get("parts"))
             new, ps = got["keys"], self.cfg["key_pages"]
-            if len(new) == 1:
-                page = self._room_on(args.get("page"))
+            top = [a for a in new if not a.get("page")]   # the others are in a folder among these
+            if len(top) == 1:
+                into = args.get("page")
+                if top[0].get("folder") and self._folder(into):
+                    into = self._folder(into).get("page")
+                page = self._room_on(into)
+                if len(self.cfg["apps"]) + len(new) > own_keys.MAX_KEYS:
+                    raise ValueError("There is no room for that many keys")
             else:
                 if len(ps) >= own_keys.MAX_PAGES or len(self.cfg["apps"]) + len(new) > own_keys.MAX_KEYS:
                     raise ValueError("There is no room for another page of keys")
@@ -537,7 +619,7 @@ class Agent:
                 self.cfg["key_pages"] = own_keys.pages(ps + [{"id": pid, "name": got["name"], **({} if got["app"] in taken else
                                                               {"app": got["app"], "app_name": got["app_name"]})}])
                 page = {"page": pid}
-            self.cfg["apps"] += [{**a, **page} for a in new]
+            self.cfg["apps"] += [a if a.get("page") else {**a, **page} for a in new]
             own_keys.settle(self.cfg["apps"], self.cfg["key_pages"])
             self._launcher_changed()
             return f"Added {new[0]['name']}" if len(new) == 1 else f"Added {len(new)} keys"
@@ -811,10 +893,12 @@ class Agent:
             await self.screen_session(ws, ip)
             return
         # Admin (settings) access only from this PC itself.
-        role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "dock"
+        role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "widget" if hello.get("role") == "widget" else "dock"
         client = Client(ws, ip, str(hello.get("app", "?"))[:40], role)
         if isinstance(hello.get("tiles"), list):
             client.tiles = [str(t) for t in hello["tiles"][:60]]
+        if isinstance(hello.get("can"), list):
+            client.can = {str(x) for x in hello["can"][:60]}
         print(f"[dock] {role} connected from {ip} ({client.app})")
         await ws.send(json.dumps(self.welcome(role)))
         await ws.send(self.dock_msg(client))
@@ -1038,6 +1122,8 @@ class Agent:
         now = time.monotonic()
         self._send_all(self._stats_text())
         self.more.tick(self.last_stats)
+        if self._look_lit():
+            self._send_all(self.launcher_msg())
         if now - self._procs_at >= 3:
             self._procs_at = now
             procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)

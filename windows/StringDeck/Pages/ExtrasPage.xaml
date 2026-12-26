@@ -58,6 +58,12 @@
                 </tk:SettingsExpander.Items>
             </tk:SettingsExpander>
 
+            <TextBlock Text="Claude Code" Style="{StaticResource GroupHeaderStyle}" />
+            <tk:SettingsCard x:Name="ClaudeCard" Header="Answer Claude Code from the phone" Description="When Claude Code asks for permission, the phone shows what it wants to do, with Allow and Deny.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D7;" /></tk:SettingsCard.HeaderIcon>
+                <ToggleSwitch x:Name="ClaudeToggle" Toggled="OnClaude" AutomationProperties.Name="Answer Claude Code from the phone" />
+            </tk:SettingsCard>
+
             <TextBlock Text="Streaming" Style="{StaticResource GroupHeaderStyle}" />
             <tk:SettingsCard Header="Twitch chat" Description="The channel whose chat shows on the phone. Reading it needs no sign-in.">
                 <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8BD;" /></tk:SettingsCard.HeaderIcon>

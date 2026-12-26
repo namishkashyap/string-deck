@@ -33,6 +33,13 @@ if __name__ == "__main__":
         from stringdeck import config, webpage
         asyncio.run(webpage.send_files(config.load(), sys.argv[2:]))
         sys.exit()
+    if sys.argv[1:2] == ["--claude-off"]:   # String Deck is being removed: take its hooks out of Claude Code's settings
+        from stringdeck import claude
+        try:
+            claude.install(None)
+        except (OSError, ValueError) as e:
+            print(e)
+        sys.exit()
     sync_packages()
     from stringdeck import config, server
     try:
