@@ -266,6 +266,30 @@ public sealed class AgentLink
 
     public bool CanStartWithWindows => File.Exists(PythonW);
 
+    // ------------------------------------------------------------------ Explorer's "Send to"
+
+    static string SendToLink => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), "String Deck.lnk");
+
+    public bool CanSendTo => File.Exists(PythonW);
+
+    /// <summary>A shortcut in the user's Send to menu that hands the chosen files to the agent.</summary>
+    public bool InSendTo
+    {
+        get => File.Exists(SendToLink);
+        set
+        {
+            if (!value) { File.Delete(SendToLink); return; }
+            // Through PowerShell: the published app is trimmed, which leaves out what .NET needs to make a shortcut itself.
+            static string Q(string t) => "'" + t.Replace("'", "''") + "'";
+            var script = $"$l = (New-Object -ComObject WScript.Shell).CreateShortcut({Q(SendToLink)}); $l.TargetPath = {Q(PythonW!)}; " +
+                $"$l.Arguments = {Q($"\"{Path.Combine(AgentDir!, "run.py")}\" --send")}; $l.WorkingDirectory = {Q(AgentDir!)}; " +
+                $"$l.IconLocation = {Q(Path.Combine(AppContext.BaseDirectory, "Assets", "StringDeck.ico"))}; $l.Description = 'Send to the phone with String Deck'; $l.Save()";
+            using var p = Process.Start(new ProcessStartInfo("powershell.exe",
+                $"-NoProfile -NonInteractive -EncodedCommand {Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}") { UseShellExecute = false, CreateNoWindow = true });
+            p?.WaitForExit(10_000);
+        }
+    }
+
     /// <summary>
     /// The app used to be called PC Dock: keep what that version saved (the agent folder it found, and the agent
     /// starting with Windows) under the new name, once.

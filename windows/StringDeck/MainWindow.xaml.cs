@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
             "layout" => typeof(LayoutPage),
             "apps" or "shortcuts" => typeof(ShortcutsPage),
             "behavior" => typeof(BehaviorPage),
+            "extras" => typeof(ExtrasPage),
             "about" => typeof(AboutPage),
             _ => typeof(OverviewPage),
         };

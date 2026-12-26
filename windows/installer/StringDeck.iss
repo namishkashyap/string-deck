@@ -61,6 +61,8 @@ Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile
 [UninstallDelete]
 ; What the agent made while it ran: its settings (pairing code, paired phones), log and caches.
 Type: filesandordirs; Name: "{app}\agent"
+; The "Send to" shortcut the app makes when you ask for it.
+Type: files; Name: "{usersendto}\String Deck.lnk"
 
 [Code]
 // An update replaces the agent's Python, which the running agent holds open (it has no window, so Windows'
