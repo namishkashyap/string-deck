@@ -390,7 +390,7 @@ private fun ClipPanel(clip: Clip?, copyToPhone: (String) -> Unit, openClipboard:
 private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitmap?, move: (Int) -> Unit, change: (() -> Unit)?, pages: List<KeyPage>,
                     toPage: (String) -> Unit, share: (() -> Unit)?, remove: () -> Unit, close: () -> Unit) {
     Scrim(close) {
-        Card(Modifier.width(360.dp), padding = 20.dp) {
+        Card(Modifier.width(360.dp).verticalScroll(rememberScrollState()), padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppKey(item, icon, {}, Modifier.size(72.dp), showLabel = false, iconSize = 40.dp)
                 Spacer(Modifier.width(16.dp))
@@ -398,6 +398,7 @@ private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitma
                     Text(item.name, style = T.title, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Key ${index + 1} of $count", style = T.label, color = C.textMid)
                 }
+                IconButton(Icons.Outlined.Close, "Close", onClick = close)
             }
             Spacer(Modifier.height(16.dp))
             if (change != null) {
@@ -416,13 +417,10 @@ private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitma
                 ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Later", { move(index + 1) }, Modifier.weight(1f), enabled = index < count - 1)
             }
             Spacer(Modifier.height(8.dp))
-            if (share != null) {
-                ActionTile(Icons.Outlined.QrCode2, "Share as a QR code", share, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-            }
+            // Share and Remove side by side, and Done as the X above: four full rows don't fit a phone on its side.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (share != null) ActionTile(Icons.Outlined.QrCode2, "Share", share, Modifier.weight(1f))
                 ActionTile(Icons.Outlined.Delete, "Remove", remove, Modifier.weight(1f))
-                ActionTile(Icons.Outlined.Close, "Done", close, Modifier.weight(1f))
             }
         }
     }
