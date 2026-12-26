@@ -35,6 +35,7 @@ class UpdaterTest {
     }
 
     @Test fun notesAsPlainText() {
+        assertEquals("Look > Your own picture. 2 * 3 * 4", Updater.plain("Look > *Your own picture*. 2 * 3 * 4"))
         assertEquals("What's new\n• Calls: mute from GitHub", Updater.plain("## What's new\r\n- **Calls:** mute from [GitHub](https://x.y)"))
     }
 }

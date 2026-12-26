@@ -95,10 +95,16 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                ui.value = if (quiet) before else UpdateUi(UpdatePhase.Failed, error = e.message?.takeIf { e is Problem }
+                ui.value = if (quiet) before else UpdateUi(UpdatePhase.Failed, before.release, error = e.message?.takeIf { e is Problem }
                     ?: "Couldn't reach GitHub. Check the phone's internet and try again.")
             }
         }
+    }
+
+    /** The Updates page came on screen: what it says must be true now, not six hours ago. GitHub's answer is good for a minute. */
+    fun opened() {
+        val busy = ui.value.phase in setOf(UpdatePhase.Downloading, UpdatePhase.NeedsPermission, UpdatePhase.Ready)
+        if (auto.value && !busy && System.currentTimeMillis() - lastLook > 60_000) check(quiet = false)
     }
 
     fun later() {
@@ -262,6 +268,7 @@ class Updater(private val app: Context, private val scope: CoroutineScope) {
         fun plain(md: String) = md.replace("\r", "").lines().map { l ->
             l.replace(Regex("^#+\\s*"), "").replace(Regex("^\\s*[-*]\\s+"), "• ").replace("**", "").replace("`", "")
                 .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "").replace(Regex("\\[([^]]*)]\\([^)]*\\)"), "$1")
+                .replace(Regex("(?<![\\w*])\\*(\\S[^*]*)\\*(?![\\w*])"), "$1")
         }.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim()
     }
 }

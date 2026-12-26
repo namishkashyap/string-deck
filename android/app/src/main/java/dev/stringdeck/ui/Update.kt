@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.stringdeck.data.UpdatePhase
 import dev.stringdeck.data.UpdateUi
@@ -136,6 +137,7 @@ fun UpdateScreen(u: Updater) {
     val s by u.ui.collectAsStateWithLifecycle()
     val auto by u.auto.collectAsStateWithLifecycle()
     val beta by u.beta.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(Unit) { u.opened(); onPauseOrDispose { } }
     Sides(1f, 1.6f, Modifier.padding(horizontal = if (isNarrow()) 12.dp else 24.dp, vertical = 12.dp), 12.dp, false, { place ->
         Card(place) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
