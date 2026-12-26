@@ -26,9 +26,13 @@ def sync_packages():
 if __name__ == "__main__":
     if sys.platform != "win32":
         sys.exit("The String Deck agent supports Windows for now.")
-    if sys.stdout is None:  # started without a console (pythonw): keep a log next to the agent
+    if sys.stdout is None and sys.argv[1:2] != ["--send"]:  # started without a console (pythonw): keep a log next to the agent
         log = open(Path(__file__).resolve().parent / "agent.log", "w", encoding="utf-8", buffering=1)
         sys.stdout = sys.stderr = log
+    if sys.argv[1:2] == ["--send"]:   # Explorer's "Send to, String Deck": these files are for the phone
+        from stringdeck import config, webpage
+        asyncio.run(webpage.send_files(config.load(), sys.argv[2:]))
+        sys.exit()
     sync_packages()
     from stringdeck import config, server
     try:

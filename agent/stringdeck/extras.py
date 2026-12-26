@@ -8,19 +8,25 @@ client -> history{span: hour|day} -> {"type":"history"}; alert_set{item}, alert_
 client -> notes_set{on?, app?, show?}, notes_dismiss{ids}; agent -> {"type":"notes"} and {"type":"note"} for a new one
 client -> rule_set{item}, rule_remove{id}, rule_try{item}; agent -> {"type":"rules"}, and {"type":"do"} for the phone's part of a rule
 client -> sounds, sound_play{file}, sound_stop, sound_volume{level}; agent -> {"type":"sounds"}
+client -> home -> {"type":"home","set","items"}, home_tap{id}; admin -> home_set{url, token} (see home.py)
+client -> plugins -> {"type":"plugins","items"}, plugin_run{file, action}; admin -> plugin_set{file, on} (see plugins.py)
+client -> chat_watch{on}, chat_set{channel}; agent -> {"type":"chat","channel","state","items"}, {"type":"chat_line"} (see twitch.py)
 client -> files, file_piece{id, offset}, file_forget{id}; admin -> send_files{paths}; agent -> {"type":"files"}, {"type":"file_offer"}
 """
 import asyncio
 import json
+import os
 import secrets
 import time
+from pathlib import Path
 
 from . import apps as launcher
 from . import config as config_store
 from . import keys as own_keys
-from . import front, history, mixer, notify, outbox, packs, rules, sounds
+from . import front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, twitch
 
-FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files"]
+FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat"]
+PLUGINS = Path(os.environ.get("STRINGDECK_PLUGINS") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "StringDeck" / "plugins")
 
 
 class Extras:
@@ -39,6 +45,14 @@ class Extras:
         self.notes = notify.Notes(self._soon(lambda _: self.send_notes()), self._soon(self._fresh_note))
         self.sounds = sounds.Player(inbox / "Sounds", self._soon(self._sounds_changed))
         self.outbox = outbox.Outbox(inbox / "To phone")
+        self.jobs = jobs.Jobs()
+        h = self.cfg.get("home")
+        self.cfg["home"] = {"url": str(h.get("url", "")), "token": str(h.get("token", ""))} if isinstance(h, dict) else {"url": "", "token": ""}
+        p = self.cfg.get("plugins")
+        self.cfg["plugins"] = {str(k): str(v) for k, v in p.items()} if isinstance(p, dict) else {}
+        self.plugins = plugins.Plugins(PLUGINS, self.cfg["plugins"])
+        self.cfg["chat"] = twitch.channel_of(str(self.cfg.get("chat") or ""))
+        self.chat = twitch.Chat(self._chat_changed)
         self.watching = {}      # "mixer" -> the clients looking at it
         self._sampled = 0.0
         self._behind = None     # the app that was in front before
@@ -82,6 +96,7 @@ class Extras:
 
     def _settle_watching(self):
         (self.mixer.wanted.set if self.watching.get("mixer") else self.mixer.wanted.clear)()
+        self.chat.follow(self.cfg["chat"], bool(self.watching.get("chat")))
 
     def joined(self, client):
         self._settle_notes()
@@ -106,6 +121,82 @@ class Extras:
             self.happened({"event": "alert"})
         for ev in self.watcher.look(bool((stats.get("meeting") or {}).get("id")), rules.locked()):
             self.happened(ev)
+
+    def work(self, procs: list, stats: dict):
+        """The newest process list: did a render or an export just finish?"""
+        for j in self.jobs.look(procs, (stats.get("gpu") or {}).get("load"), time.monotonic()):
+            if any(a["metric"] == "render" and a["on"] and j["minutes"] >= a["level"] for a in self.cfg["alerts"]):
+                self._all({"type": "alert", "id": "render", "metric": "render", "value": round(j["minutes"]), "at": int(time.time()),
+                           "text": f"{j['app']} looks finished", "why": f"It worked hard for {round(j['minutes'])} min and went quiet"})
+                self.happened({"event": "alert"})
+
+    # ---------- smart home
+
+    def _home(self) -> home.Home:
+        h = self.cfg["home"]
+        if not h["url"]:
+            raise ValueError("Connect Home Assistant in the String Deck app on the PC first")
+        return home.Home(h["url"], home.unseal(h["token"]))
+
+    async def do_home(self, client, args):
+        if not self.cfg["home"]["url"]:
+            return {"type": "home", "set": False, "items": []}
+        return {"type": "home", "set": True, "items": await self.loop.run_in_executor(None, lambda: self._home().things())}
+
+    async def do_home_tap(self, client, args):
+        await self.loop.run_in_executor(None, lambda: self._home().tap(str(args.get("id", ""))))
+
+    async def do_home_set(self, client, args):
+        url, token = str(args.get("url", "")).strip(), str(args.get("token", "")).strip()
+        if url:
+            if not token and url == self.cfg["home"]["url"]:
+                token = home.unseal(self.cfg["home"]["token"])
+            h = home.Home(url, token)
+            n = len(await self.loop.run_in_executor(None, h.things))   # only what works is kept
+            self.cfg["home"] = {"url": h.url, "token": home.seal(token)}
+        else:
+            self.cfg["home"] = {"url": "", "token": ""}
+        self._save()
+        self._all({"type": "home", "set": bool(url), "items": []})
+        return f"Connected. {n} things to switch." if url else "Disconnected from Home Assistant"
+
+    # ---------- add-ons
+
+    async def do_plugins(self, client, args):
+        msg = {"type": "plugins", "items": await self.loop.run_in_executor(None, self.plugins.items)}
+        return {**msg, "folder": str(PLUGINS)} if client.role == "admin" else msg
+
+    async def do_plugin_set(self, client, args):
+        self.plugins.switch(str(args.get("file", "")), bool(args.get("on")))
+        self._save()
+        return await self.do_plugins(client, args)
+
+    async def do_plugin_run(self, client, args):
+        return await self.loop.run_in_executor(None, self.plugins.run, str(args.get("file", "")), str(args.get("action", "")))
+
+    # ---------- Twitch chat
+
+    def chat_msg(self) -> dict:
+        return {"type": "chat", "channel": self.cfg["chat"], "state": self.chat.state, "items": self.chat.items}
+
+    def _chat_changed(self, line: dict | None):
+        self._to("chat", {"type": "chat_line", **line} if line else self.chat_msg())
+
+    async def do_chat_watch(self, client, args):
+        group = self.watching.setdefault("chat", set())
+        (group.add if args.get("on") else group.discard)(client)
+        self._settle_watching()
+        return self.chat_msg() if args.get("on") else None
+
+    async def do_chat_set(self, client, args):
+        text = str(args.get("channel", ""))
+        name = twitch.channel_of(text)
+        if text.strip() and not name:
+            raise ValueError("That isn't a Twitch channel name")
+        self.cfg["chat"] = name
+        self._save()
+        self._settle_watching()
+        return self.chat_msg()
 
     # ---------- the app in front
 

@@ -10,7 +10,8 @@ import psutil
 METRICS = {  # id: (name, unit, True when the alert is for going under)
     "cpu_temp": ("CPU temperature", "°", False), "gpu_temp": ("GPU temperature", "°", False),
     "cpu_load": ("CPU load", "%", False), "gpu_load": ("GPU load", "%", False),
-    "memory": ("Memory", "%", False), "disk": ("Disk", "%", False), "battery": ("Battery", "%", True)}
+    "memory": ("Memory", "%", False), "disk": ("Disk", "%", False), "battery": ("Battery", "%", True),
+    "render": ("Render or export", " min", False)}   # done after at least that long (jobs.py)
 KEPT = ("cpu_temp", "cpu_load", "gpu_temp", "gpu_load", "memory")
 FINE, COARSE = 10, 60   # seconds between samples: the last hour, and the last day
 
@@ -105,7 +106,7 @@ def clean_alert(a) -> dict | None:
 
 
 START_ALERTS = [{"metric": "gpu_temp", "level": 85, "for": 10, "on": False}, {"metric": "cpu_temp", "level": 95, "for": 10, "on": False},
-                {"metric": "battery", "level": 15, "for": 0, "on": False}]
+                {"metric": "battery", "level": 15, "for": 0, "on": False}, {"metric": "render", "level": 2, "for": 0, "on": False}]
 
 
 class Alerts:

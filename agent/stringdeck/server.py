@@ -13,8 +13,8 @@ Pair by asking (no code typed): client -> {"type":"pair_request","name":"Pixel 7
   agent  -> {"type":"result","id":7,"ok":true,"message":"Locked"}
 Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key","icon":key|null,"action"}]}
   Also in launcher: "pages":[{"id","name"}], and per item "page", "glyph", "color", and for your own keys "own" (keys.py) and "on".
-  client -> set_key{index?, page, item}, set_look{index,name,icon,color}, key_page{index,page}, try_steps{steps}, page_add{name},
-  page_rename{id,name}, page_remove{id}, record_keys -> {"type":"recorded","keys"} (one shortcut from the PC's keyboard), record_stop,
+  client -> set_key{index?, page, item}, set_look{index,name,icon,color}, key_page{index,page}, try_steps{steps}, page_add{name, app?, app_name?},
+  page_rename{id,name, app?, app_name?}, page_remove{id}, record_keys -> {"type":"recorded","keys"} (one shortcut from the PC's keyboard), record_stop,
   layout_list -> {"type":"layouts"}, layout_save{name}, layout_load{file}
   client -> launch{index, hold?}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
   get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
@@ -54,13 +54,13 @@ from websockets.exceptions import ConnectionClosed
 from . import config as config_store
 from . import apps as launcher
 from . import keys as own_keys
-from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, overlay, pcinfo, screen, wallpaper
+from . import brightness, clipboard, controls, dockconfig, fps, media, meeting, obs, overlay, pcinfo, screen, wallpaper, webpage
 from .assistant import Assistant
 from .extras import FEATURES, Extras
 from .sensors import SensorThread, Stats
 
 VERSION = "0.7.1-beta.1"
-ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files"}
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
 LAYOUTS = INBOX / "Layouts"
@@ -68,7 +68,7 @@ MAX_FILE = 2 * 2**30
 
 
 # Commands that can run for seconds: a key's steps (with waits), and waiting for a shortcut on the PC's keyboard.
-TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try"}
+TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try", "home", "home_tap", "home_set", "plugins", "plugin_run"}
 
 
 class Client:
@@ -206,6 +206,13 @@ class Agent:
         self._send_all(self.launcher_msg())
         self._send_all(json.dumps({"type": "apps", "items": [a["name"] for a in self.cfg["apps"]]}))
 
+    async def _page_app(self, page, args: dict):
+        """A page that was made or renamed, with the app it comes up with when the phone named one ("" for none)."""
+        if "app" in args:
+            await self.more.do_page_app(None, {"id": page, "app": args["app"], "name": args.get("app_name")})
+        else:
+            self._launcher_changed()
+
     def _clip(self, text: str, source: str):
         entry = {"type": "clip", "text": text, "at": int(time.time()), "from": source}
         self.clips = [c for c in self.clips if c["text"] != text][-19:] + [entry]
@@ -242,6 +249,7 @@ class Agent:
     def _stats_text(self) -> str:
         self.last_stats = self.stats.snapshot(self.audio.state(), self.brightness.level)
         self.last_stats["meeting"] = self.meetings.state()
+        self.last_stats["fps"] = fps.read()
         self.overlay.set_stats(self.last_stats)
         return json.dumps(self.last_stats)
 
@@ -462,14 +470,14 @@ class Agent:
             if len(ps) >= own_keys.MAX_PAGES:
                 raise ValueError(f"{own_keys.MAX_PAGES} pages is the most")
             ps.append({"id": secrets.token_hex(4), "name": str(args.get("name") or "").strip()[:24] or f"Page {len(ps) + 1}"})
-            self._launcher_changed()
+            await self._page_app(ps[-1]["id"], args)
             return None
         if action == "page_rename":
             name = str(args.get("name") or "").strip()[:24]
             for p in self.cfg["key_pages"]:
                 if p["id"] == args.get("id") and name:
                     p["name"] = name
-            self._launcher_changed()
+            await self._page_app(args.get("id"), args)
             return None
         if action == "page_remove":  # only an empty page goes: its keys are moved or removed first
             pid = args.get("id")
@@ -977,6 +985,7 @@ class Agent:
             procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
             self.last_procs = procs
             self._send_all(json.dumps(procs))
+            self.more.work(procs["items"], self.last_stats)
         if now - self._accent_at >= 5:
             # Follow the Windows accent colour if the user changes it in Settings.
             self._accent_at = now
@@ -1068,7 +1077,7 @@ async def main(cfg: dict):
                                         allow_broadcast=True)
     # compression=None: frames are tiny, so deflate only adds latency on Wi-Fi.
     async with serve(agent.handler, "0.0.0.0", cfg["port"], ping_interval=10, ping_timeout=10,
-                     max_size=2**20, compression=None):
+                     max_size=2**20, compression=None, process_request=webpage.answer):
         print("")
         print(f"  String Deck agent {VERSION} on {cfg['name']}")
         print(f"  Pairing code:  {cfg['pair_code']}")

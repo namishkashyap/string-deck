@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>String Deck</title>
+<style>
+:root{--bg:#0b0d0f;--card:#16191c;--line:#262b30;--text:#f2f4f5;--dim:#9aa3ab;--accent:#8fd3c8;--bad:#ff8a7a}
+*{box-sizing:border-box;margin:0}
+html{color-scheme:dark;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--text);font:16px/1.4 "Segoe UI Variable","Segoe UI",-apple-system,Roboto,sans-serif;min-height:100dvh;
+ padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+button,input{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:48px;padding:0 16px;cursor:pointer;touch-action:manipulation}
+button:active{background:#22272b}
+button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.main{background:var(--accent);border-color:var(--accent);color:#07211d;font-weight:600}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+header h1{font-size:18px;font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#state{color:var(--dim);font-size:14px}
+#join{max-width:360px;margin:12vh auto 0;display:grid;gap:12px}
+#join h1{font-size:24px;font-weight:600}
+#join p{color:var(--dim)}
+#join label{font-size:14px}
+#join input{width:100%;height:56px;margin-top:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 16px;font-size:24px;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+#why{color:var(--bad);min-height:1.4em}
+main{display:grid;gap:16px;max-width:1100px;margin:auto}
+.cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.card{background:var(--card);border-radius:16px;padding:14px 16px}
+.card span{color:var(--dim);font-size:14px}
+.card b{display:block;font-size:32px;font-weight:600;line-height:1.2;font-variant-numeric:tabular-nums}
+.bar{height:4px;border-radius:2px;background:var(--line);margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--accent);transform-origin:left;transform:scaleX(0);transition:transform .3s}
+.row{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+#song{display:flex;gap:14px;align-items:center}
+#song img{width:64px;height:64px;border-radius:8px;object-fit:cover}
+#song div{flex:1;min-width:0}
+#song strong,#song small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#song small{color:var(--dim);font-size:14px}
+.btns{display:flex;gap:8px;margin-top:12px}
+.btns button{flex:1;background:#1f2428;padding:0 8px}
+label.slide{display:block;font-size:14px;color:var(--dim)}
+label.slide+label.slide{margin-top:8px}
+input[type=range]{width:100%;height:40px;accent-color:var(--accent);display:block}
+nav{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+nav button{white-space:nowrap;border-radius:24px}
+nav button[aria-pressed=true]{background:#e8ecee;color:#111;border-color:#e8ecee}
+#keys{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(96px,1fr))}
+#keys button{height:104px;padding:10px 6px;display:grid;justify-items:center;align-content:center;gap:8px;font-size:14px;line-height:1.2;border-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#keys img,#keys i{width:40px;height:40px;border-radius:10px;pointer-events:none}
+#keys i{display:grid;place-items:center;font-style:normal;font-weight:600;font-size:18px;background:#2a3035}
+#keys button[aria-pressed=true]{border-color:var(--accent)}
+#keys span{max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#say{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:#e8ecee;color:#111;border-radius:12px;padding:12px 18px;max-width:90vw}
+@media (prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+<body>
+<form id="join" hidden>
+ <h1>String Deck</h1>
+ <p>Type the pairing code. The String Deck app on the PC shows it on its first page.</p>
+ <label>Pairing code<input id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" required></label>
+ <button class="main">Connect</button>
+ <button type="button" id="ask">Ask on the PC instead</button>
+ <p id="why" role="alert"></p>
+</form>
+<main id="deck" hidden>
+ <header><h1 id="pc">PC</h1><span id="state" role="status"></span><button id="full">Full screen</button><button id="leave">Sign out</button></header>
+ <section class="cards" id="cards" aria-label="PC"></section>
+ <section class="row">
+  <div class="card" id="media" hidden><div id="song"><img id="art" alt="" hidden><div><strong id="title"></strong><small id="artist"></small></div></div>
+   <div class="btns"><button id="prev">Back</button><button id="play">Play</button><button id="next">Next</button></div></div>
+  <div class="card"><label class="slide">Volume<input type="range" id="volume" min="0" max="100"></label><label class="slide" id="lightRow">Brightness<input type="range" id="light" min="0" max="100"></label>
+   <div class="btns"><button id="mute">Mute</button><button id="lock">Lock the PC</button></div></div>
+ </section>
+ <nav id="pages" aria-label="Pages"></nav>
+ <section id="keys" aria-label="Keys"></section>
+</main>
+<div id="say" role="status" hidden></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let ws, code = localStorage.getItem("code") || "", nr = 0, page = "main", deck = {items: [], pages: []}, icons = {}, wait = 1000, timer, held = {}, quiet;
+const make = (tag, text) => { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; };
+const cmd = (action, args) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({type: "cmd", id: ++nr, action, args: args || {}})); };
+function say(text) { $("say").textContent = text; $("say").hidden = false; clearTimeout(quiet); quiet = setTimeout(() => $("say").hidden = true, 3500); }
+function join(why) { $("deck").hidden = true; $("join").hidden = false; $("why").textContent = why || ""; }
+
+function open(first) {
+  clearTimeout(timer);
+  if (ws) { ws.onclose = null; ws.close(); }
+  const s = ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host);
+  s.onopen = () => s.send(JSON.stringify(first || {type: "hello", code, app: "browser", role: "dock"}));
+  s.onmessage = e => { try { got(JSON.parse(e.data)); } catch (x) { console.error(x); } };
+  s.onclose = () => { if (!code) return; $("state").textContent = "Reconnecting"; timer = setTimeout(open, wait); wait = Math.min(wait * 2, 15000); };
+}
+function got(m) {
+  if (m.type === "pair_wait") $("why").textContent = "Look at the PC. It should show " + m.match + ". Choose Yes there.";
+  else if (m.type === "paired") { code = m.key; localStorage.setItem("code", code); open(); }
+  else if (m.type === "denied") { code = ""; localStorage.removeItem("code"); join(m.reason); }
+  else if (m.type === "welcome") { localStorage.setItem("code", code); wait = 1000; $("pc").textContent = m.name; $("state").textContent = ""; $("join").hidden = true; $("deck").hidden = false; }
+  else if (m.type === "stats") stats(m);
+  else if (m.type === "launcher") { deck = m; if (!m.pages.some(p => p.id === page)) page = "main"; keys(); }
+  else if (m.type === "icon") { icons[m.key] = m.png; keys(); }
+  else if (m.type === "media") media(m);
+  else if (m.type === "media_art") { $("art").src = "data:" + m.mime + ";base64," + m.data; $("art").hidden = false; }
+  else if (m.type === "alert") say(m.text);
+  else if (m.type === "result" && m.ok === false) say(m.message);
+}
+const pct = v => v == null ? "–" : Math.round(v) + "%", deg = v => v == null ? "" : Math.round(v) + "°";
+const speed = b => b > 1e6 ? (b / 1e6).toFixed(1) + " MB/s" : Math.round(b / 1e3) + " KB/s";
+function card(id, name, value, part) {
+  let c = $("c-" + id);
+  if (!c) { c = make("div"); c.className = "card"; c.id = "c-" + id; c.append(make("span"), make("b")); const b = make("div"); b.className = "bar"; b.append(make("i")); c.append(b); $("cards").append(c); }
+  c.children[0].textContent = name; c.children[1].textContent = value;
+  c.children[2].hidden = part == null; c.querySelector("i").style.transform = "scaleX(" + Math.min(1, (part || 0) / 100) + ")";
+}
+function stats(m) {
+  card("cpu", "CPU " + deg(m.cpu.temp), pct(m.cpu.load), m.cpu.load);
+  if (m.gpu) card("gpu", "Graphics " + deg(m.gpu.temp), pct(m.gpu.load), m.gpu.load);
+  const mem = 100 * m.mem.used / m.mem.total; card("mem", "Memory", pct(mem), mem);
+  card("net", "Download", speed(m.net.down));
+  if (m.battery) card("bat", m.battery.plugged ? "Battery, plugged in" : "Battery", pct(m.battery.percent), m.battery.percent);
+  if (m.fps) card("fps", m.fps.app.replace(/\.exe$/i, ""), m.fps.fps + " fps"); else if ($("c-fps")) $("c-fps").remove();
+  if (m.audio) { if (!held.volume) $("volume").value = m.audio.volume; $("mute").textContent = m.audio.muted ? "Unmute" : "Mute"; }
+  $("lightRow").hidden = m.brightness == null; if (!held.light && m.brightness != null) $("light").value = m.brightness;
+}
+function media(m) {
+  $("media").hidden = !m.active; if (!m.active) return;
+  $("title").textContent = m.title || m.app; $("artist").textContent = m.artist || m.app; $("play").textContent = m.playing ? "Pause" : "Play";
+  $("prev").disabled = !m.canPrev; $("next").disabled = !m.canNext; if (!m.art) $("art").hidden = true;
+}
+function keys() {
+  const on = document.activeElement && document.activeElement.dataset.i;
+  $("pages").hidden = deck.pages.length < 2;
+  $("pages").replaceChildren(...deck.pages.map(p => { const b = make("button", p.name); b.setAttribute("aria-pressed", p.id === page); b.onclick = () => { page = p.id; keys(); }; return b; }));
+  $("keys").replaceChildren(...deck.items.map((k, i) => [k, i]).filter(([k]) => k.page === page).map(([k, i]) => {
+    const b = make("button"); b.dataset.i = i;
+    if (k.on != null) b.setAttribute("aria-pressed", !!k.on);
+    const png = k.icon && icons[k.icon];
+    if (png) { const im = make("img"); im.alt = ""; im.src = "data:image/png;base64," + png; b.append(im); }
+    else { const t = make("i", (k.name || "?").trim().slice(0, 1).toUpperCase()); t.setAttribute("aria-hidden", "true"); if (/^#[0-9a-f]{6}$/i.test(k.color || "")) { t.style.background = k.color; const [r, g, l] = [1, 3, 5].map(n => parseInt(k.color.substr(n, 2), 16)); t.style.color = r * 3 + g * 6 + l > 1300 ? "#101214" : "#fff"; } b.append(t);
+      if (k.icon && !(k.icon in icons)) { icons[k.icon] = null; cmd("get_icon", {key: k.icon}); } }
+    b.append(make("span", k.name));
+    let t, done;
+    b.onpointerdown = () => { done = false; if (k.own && k.own.hold) t = setTimeout(() => { done = true; cmd("launch", {index: i, hold: true}); }, 500); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(t);
+    b.oncontextmenu = e => e.preventDefault();
+    b.onclick = () => { if (!done) cmd("launch", {index: i}); done = false; };
+    return b;
+  }));
+  if (on != null) { const b = $("keys").querySelector('[data-i="' + on + '"]'); if (b) b.focus(); }
+}
+for (const [id, action] of [["volume", "volume"], ["light", "brightness"]]) {
+  let last = 0, late;
+  const send = () => { last = Date.now(); cmd(action, {level: +$(id).value}); };
+  $(id).oninput = () => { held[id] = true; clearTimeout(late); if (Date.now() - last > 60) send(); else late = setTimeout(send, 60); };
+  $(id).onchange = () => { clearTimeout(late); send(); setTimeout(() => held[id] = false, 1200); };
+}
+$("play").onclick = () => cmd("media_toggle"); $("next").onclick = () => cmd("media_next"); $("prev").onclick = () => cmd("media_prev");
+$("mute").onclick = () => cmd("toggle_mute"); $("lock").onclick = () => cmd("lock");
+$("join").onsubmit = e => { e.preventDefault(); code = $("code").value.trim(); $("why").textContent = "Connecting"; open(); };
+$("ask").onclick = () => { code = ""; $("why").textContent = "Asking the PC"; open({type: "pair_request", name: "A browser"}); };
+$("leave").onclick = () => { code = ""; localStorage.removeItem("code"); ws.close(); join(); };
+$("full").hidden = !document.documentElement.requestFullscreen;
+$("full").onclick = async () => { if (document.fullscreenElement) document.exitFullscreen(); else await document.documentElement.requestFullscreen(); };
+document.onvisibilitychange = () => { if (!document.hidden && code && ws && ws.readyState > 1) open(); };
+if (code) open(); else join();
+</script>

@@ -5,7 +5,8 @@ A custom key in config.json (beside the launcher's app, run and action items):
    "steps": [{"do": "keys", "keys": ["ctrl", "alt", "s"]}, {"do": "wait", "ms": 500}, {"do": "text", "text": "final"}],
    "off":  {"name": "...", "steps": [...]},     an on/off key: the second tap does these
    "hold": {"steps": [...]}}                    holding the key does these
-Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | sound {"file"} | action {"action": one of ACTIONS}.
+Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | sound {"file"} |
+  home {"id": Home Assistant entity, "name"} | web {"url", "method", "body"} | plugin {"file", "action"} | action {"action": one of ACTIONS}.
 Pages of keys are config.json's "key_pages": [{"id": "main", "name": "Keys"}, ...]; a key without "page" is on the first.
 """
 import asyncio
@@ -16,6 +17,8 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
 from ctypes import wintypes as wt
 from pathlib import Path
 
@@ -63,6 +66,17 @@ def _step(s) -> dict | None:
     if do == "sound":
         name = os.path.basename(str(s.get("file", ""))).strip()[:120]
         return {"do": "sound", "file": name} if name else None
+    if do == "home":
+        eid = str(s.get("id", "")).strip()
+        return {"do": "home", "id": eid, "name": str(s.get("name") or eid)[:60]} if re.fullmatch(r"[a-z_]{2,30}\.[a-z0-9_]{1,120}", eid) else None
+    if do == "web":
+        url = str(s.get("url", "")).strip()[:1000]
+        if not re.fullmatch(r"https?://[^/\s@?#]+([/?#]\S*)?", url):
+            return None
+        return {"do": "web", "url": url, "method": "POST" if s.get("method") == "POST" else "GET", "body": str(s.get("body") or "")[:MAX_TEXT]}
+    if do == "plugin":
+        file, action = os.path.basename(str(s.get("file", "")))[:80], str(s.get("action", ""))[:60]
+        return {"do": "plugin", "file": file, "action": action} if file.endswith(".py") and action else None
     if do == "wait":
         try:
             return {"do": "wait", "ms": max(50, min(MAX_WAIT, int(s.get("ms", 500))))}
@@ -146,6 +160,19 @@ def _open(step: dict):
         raise ValueError(f"Couldn't open {target}") from None
 
 
+def _web(step: dict):
+    """Call a web address, like a webhook of IFTTT, Node-RED or n8n."""
+    body = step["body"].encode() if step["method"] == "POST" else None
+    kind = "application/json" if step["body"].lstrip()[:1] in ("{", "[") else "text/plain; charset=utf-8"
+    r = urllib.request.Request(step["url"], body, {"User-Agent": "StringDeck", **({"Content-Type": kind} if body is not None else {})}, method=step["method"])
+    try:
+        urllib.request.urlopen(r, timeout=8).close()
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"The web address answered with error {e.code}") from None
+    except (OSError, ValueError):
+        raise ValueError("The web address can't be reached") from None
+
+
 async def run(steps: list, act):
     """Do the steps one after the other. [act] runs one of the agent's own commands."""
     loop = asyncio.get_running_loop()
@@ -167,6 +194,12 @@ async def run(steps: list, act):
             await loop.run_in_executor(None, _open, s)
         elif do == "sound":
             await act("sound_play", {"file": s["file"]})
+        elif do == "home":
+            await act("home_tap", {"id": s["id"]})
+        elif do == "plugin":
+            await act("plugin_run", {"file": s["file"], "action": s["action"]})
+        elif do == "web":
+            await loop.run_in_executor(None, _web, s)
         elif do == "action":
             await act(s["action"] if s["action"] in ACTIONS else "key_" + s["action"], {})
 
@@ -301,7 +334,15 @@ def opens(items: list) -> list:
         if a.get("run"):
             out.append(a["run"])
         for part in (a, a.get("off") or {}, a.get("hold") or {}):
-            out += [s.get("run") or s.get("name") or s["app"] for s in part.get("steps") or [] if s["do"] == "open"]
+            for s in part.get("steps") or []:
+                if s["do"] == "open":
+                    out.append(s.get("run") or s.get("name") or s["app"])
+                elif s["do"] == "web":
+                    out.append(s["url"] + (f" (sends: {s['body']})" if s["body"] else ""))
+                elif s["do"] == "home":
+                    out.append(f"{s['name']} ({s['id']}, smart home)")
+                elif s["do"] == "plugin":
+                    out.append(f"{s['file']}: {s['action']} (add-on)")
     return list(dict.fromkeys(out))
 
 

@@ -6,6 +6,7 @@ Temperatures come from, in order:
 2. ACPI thermal zone (only when the agent runs as administrator; on many laptops it is coarse).
 3. nvidia-smi for NVIDIA GPUs (no admin needed).
 """
+import ctypes
 import os
 import shutil
 import subprocess
@@ -138,6 +139,18 @@ class SensorThread(threading.Thread):
             pass
 
 
+class _LAST(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint), ("at", ctypes.c_uint)]
+
+
+def idle_seconds() -> int:
+    """How long nobody touched the mouse or keyboard."""
+    last = _LAST(ctypes.sizeof(_LAST))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        return 0
+    return ((ctypes.windll.kernel32.GetTickCount() - last.at) & 0xFFFFFFFF) // 1000
+
+
 class Stats:
     def __init__(self, sensors: SensorThread):
         self.sensors = sensors
@@ -177,6 +190,7 @@ class Stats:
             "temp_source": s.temp_source,
             "brightness": brightness,
             "audio": audio,
+            "idle": idle_seconds(),
         }
 
     def processes(self, limit: int = 15) -> dict:
