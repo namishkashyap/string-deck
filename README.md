@@ -28,7 +28,9 @@ leaves your network.
 - **Smart home and more in your keys:** switch lights and scenes of Home Assistant, call a web address, or run an [add-on](#add-ons) you wrote.
 - **Frames per second:** Home shows the game's FPS while MSI Afterburner (RTSS) runs.
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
-- **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons and a colour, a second tap (an on/off key) and a job for holding it. Sort keys into pages and swipe between them.
+- **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons or your own picture or GIF, and a colour. Besides the tap it can have a double tap, a hold and on/off steps (the next tap does something else). Sort keys into pages and swipe between them.
+- **Share keys by QR code:** hold a key to arrange, then share the page or one key. Another phone scans it (Add key > *Scan keys*), reads what the keys open and type, and adds them beside its own. Pictures don't travel in the code; a saved layout file carries them.
+- **USB cable in one switch:** in the Windows app, Extras > *Connect the phone by USB cable*. The phone asks once, and after that it connects whenever you plug it in.
 - **Save and share your keys:** all keys and pages go into one file in *Downloads\String Deck\Layouts*. Before you use a file someone sent you, the phone lists everything its keys open or type, and your current keys are saved first. Keys are stored as plain text, so keep passwords out of them.
 - **Calls:** String Deck finds the call on your PC in any app or browser tab (Google Meet, Teams, Zoom, Discord, Slack, Webex and others). A chip in the top bar shows it, red when you're muted, and opens the call's own buttons: mic, camera, share, raise hand and leave (hold to confirm), each showing the call's real state. The phone presses the call's own buttons, so only that call is muted, never the PC's mic. It also shows which apps are using the mic or camera, and has a shortcut to the PC's screen.
 - **Updates on the phone:** when a new version is on this GitHub page, the phone asks **Update now** or **Later**. It downloads the app, checks it against GitHub's checksum and opens Android's installer. The first time, Android asks you to allow String Deck to install apps. More > Updates shows what's new and turns the automatic check off.
@@ -74,7 +76,11 @@ leaves your network.
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/own-keys.png" alt="Keys with colours on two pages"><br><sub>Your own keys: colours, on/off keys that light up, and pages to swipe between</sub></td>
-<td width="50%"><img src="docs/screenshots/key-editor.png" alt="Key editor with a list of steps"><br><sub>The key editor: steps for a tap, a second tap and a hold</sub></td>
+<td width="50%"><img src="docs/screenshots/key-editor.png" alt="Key editor with a list of steps"><br><sub>The key editor: steps for a tap, a double tap, a hold and an on/off key</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/share-qr.png" alt="A page of keys as a QR code"><br><sub>A page of keys as a QR code, with everything the keys open and type</sub></td>
+<td width="50%"></td>
 </tr>
 </table>
 
@@ -151,8 +157,9 @@ Without it, the dock shows CPU load instead, plus GPU temperature on NVIDIA card
 Install the APK from [Releases](../../releases) (or build it, below), open **String Deck**, pick your PC from the
 list and choose **Yes** in the question that appears on the PC, or enter the pairing code.
 
-**Over USB instead of Wi-Fi:** with USB debugging on, run `adb reverse tcp:8765 tcp:8765` on the PC, then tap
-"Use the USB cable instead" in the app.
+**Over USB instead of Wi-Fi:** switch on USB debugging on the phone, then in the Windows app go to Extras and switch on
+*Connect the phone by USB cable*. It uses the adb you have, or offers to download Google's. By hand: `adb reverse tcp:8765 tcp:8765`,
+then "Use the USB cable instead" in the app.
 
 **Keep the phone on:** Developer options → *Stay awake* (screen stays on while charging), or
 `adb shell settings put global stay_on_while_plugged_in 7`.
@@ -177,7 +184,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Home | Tiles you arrange yourself (up to 6 × 4): a big reading with a 90-second graph, the other readings, this PC and your first apps; now playing, the assistant, quick keys and a clock can be added | Hold a tile to arrange: drag to move, drag the corner to resize, × to remove, Add tile |
 | Page under Home | Swipe up from Home: a big clock and date over a wallpaper you pick (a glow, slow strings you can shuffle and colour, a photo from the phone or the PC's own desktop picture), with what's playing and one line of PC stats | Customise: wallpaper, string pattern, string colours and background, dim, blur, thin or bold clock, what shows. Kept on the phone |
 | Assistant | Tap the string orb (top bar or Home) and talk, or type: "mute for an hour", "open VS Code and Chrome", "what's using the CPU?", "how hot is the GPU?", "set volume to 30", "take a screenshot", "play lo-fi", "lock the PC" | Says the answer aloud (turn it off in the overlay); Undo for volume, brightness, mute and restart. Runs offline on the PC: no account, no cloud, no API key |
-| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app, or a key you made yourself, from the phone; swipe between pages of keys; keys with a second job do it when held |
+| Apps | Your apps and keys with their real icons, plus the latest clipboard | Tap to open on the PC; hold and drag to reorder; tap a key while arranging to edit it; add any installed app, or a key you made yourself, from the phone; swipe between pages of keys; keys with a second job do it when held or tapped twice |
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Focus | A timer and time log for your work: today, the last 7 days, hours and earnings per project | Pick a project and a length, start, pause, stop, break, full screen with Do Not Disturb, delete with Undo, send the log to the PC as a CSV |
 | Stream | The picture viewers get with time, bitrate and dropped frames; your OBS scenes as live pictures; the sound sources and what's in the scene | Switch scenes, go live and end (hold), record, clips, OBS's virtual camera, mute, volume, show and hide sources, graphics and effects, edit their text |
@@ -272,4 +279,5 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 ## License
 
 MIT. The bundled fonts are under the SIL Open Font License: IBM Plex, DSEG7 (keshikan) and Departure Mono (Helena
-Zhang); their licences are in [docs/licenses](docs/licenses).
+Zhang); QR codes are drawn and read with ZXing (Apache
+License 2.0). The licences are in [docs/licenses](docs/licenses).
