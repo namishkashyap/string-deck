@@ -1,0 +1,318 @@
+"""Everything around the deck's core: pages that follow the app in front, the mixer, history and alerts, notifications,
+rules, sounds and files for the phone. Each has its own module; this one connects them to the agent and its phones.
+
+client -> page_app{id, app, name}, front_apps -> {"type":"front_apps"}, packs -> {"type":"packs"}, pack_add{id}
+agent  -> {"type":"front","exe","name"} when another app comes to the front
+client -> mixer_watch{on}, mixer_set{app, level?, muted?}, mixer_device{id}; agent -> {"type":"mixer","apps","devices"}
+client -> history{span: hour|day} -> {"type":"history"}; alert_set{item}, alert_remove{id}; agent -> {"type":"alerts"}, {"type":"alert"}
+client -> notes_set{on?, app?, show?}, notes_dismiss{ids}; agent -> {"type":"notes"} and {"type":"note"} for a new one
+client -> rule_set{item}, rule_remove{id}, rule_try{item}; agent -> {"type":"rules"}, and {"type":"do"} for the phone's part of a rule
+client -> sounds, sound_play{file}, sound_stop, sound_volume{level}; agent -> {"type":"sounds"}
+client -> files, file_piece{id, offset}, file_forget{id}; admin -> send_files{paths}; agent -> {"type":"files"}, {"type":"file_offer"}
+"""
+import asyncio
+import json
+import secrets
+import time
+
+from . import apps as launcher
+from . import config as config_store
+from . import keys as own_keys
+from . import front, history, mixer, notify, outbox, packs, rules, sounds
+
+FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files"]
+
+
+class Extras:
+    def __init__(self, agent, inbox):
+        self.agent, self.cfg, self.loop = agent, agent.cfg, None
+        a = self.cfg.get("alerts")
+        self.cfg["alerts"] = [c for c in map(history.clean_alert, history.START_ALERTS if a is None else a) if c][:20]
+        self.cfg["rules"] = [c for c in map(rules.clean, self.cfg.get("rules") or []) if c][:40]
+        n = self.cfg.get("notes") if isinstance(self.cfg.get("notes"), dict) else {}
+        self.cfg["notes"] = {"on": bool(n.get("on")), "hidden": [str(x)[:60] for x in n.get("hidden") or []][:100]}
+        self.history = history.History(config_store.CONFIG_PATH.with_name("history.json"))
+        self.alerts = history.Alerts()
+        self.watcher = rules.Watcher()
+        self.front = front.Front(agent.sensors.wanted, self._soon(self._front_changed))
+        self.mixer = mixer.Mixer(self._soon(lambda m: self._to("mixer", m)))
+        self.notes = notify.Notes(self._soon(lambda _: self.send_notes()), self._soon(self._fresh_note))
+        self.sounds = sounds.Player(inbox / "Sounds", self._soon(self._sounds_changed))
+        self.outbox = outbox.Outbox(inbox / "To phone")
+        self.watching = {}      # "mixer" -> the clients looking at it
+        self._sampled = 0.0
+        self._behind = None     # the app that was in front before
+        self.handlers = {k[3:]: getattr(self, k) for k in dir(self) if k.startswith("do_")}
+        self.icons = set()
+
+    def _soon(self, fn):
+        """For the threads: run [fn] on the agent's own loop."""
+        return lambda *a: self.loop and self.loop.call_soon_threadsafe(fn, *a)
+
+    def start(self):
+        self.loop = asyncio.get_running_loop()
+        for t in (self.front, self.mixer, self.notes, self.sounds):
+            t.start()
+        self._settle_notes()
+
+    # ---------- sending
+
+    def _all(self, msg: dict):
+        self.agent._send_all(json.dumps(msg), "dock")
+
+    def _to(self, what: str, msg: dict):
+        for r in msg.get("apps", []):
+            if r.get("icon"):
+                self.icons.add(r["icon"])
+        text = json.dumps(msg)
+        for c in list(self.watching.get(what, ())):
+            self.agent.broadcast([c.ws], text)
+
+    def hello(self) -> list:
+        """What a phone gets when it connects."""
+        out = [self.alerts_msg(), self.rules_msg(), self.notes_msg()]
+        if self.front.now:
+            out.append({"type": "front", "exe": self.front.now["exe"], "name": self.front.now["name"]})
+        return [json.dumps(m) for m in out]
+
+    def gone(self, client):
+        for group in self.watching.values():
+            group.discard(client)
+        self._settle_watching()
+
+    def _settle_watching(self):
+        (self.mixer.wanted.set if self.watching.get("mixer") else self.mixer.wanted.clear)()
+
+    def joined(self, client):
+        self._settle_notes()
+        self.happened({"event": "phone_joined"})
+
+    def _save(self):
+        config_store.save(self.cfg)
+
+    # ---------- once a second
+
+    def tick(self, stats: dict | None):
+        """[stats] is the newest reading, or None while no phone is connected."""
+        now = time.monotonic()
+        if now - self._sampled >= history.FINE:
+            self._sampled = now
+            self.history.add(stats)
+        if stats is None:
+            self.watcher.__init__()   # what happened with nobody connected isn't news
+            return
+        for a in self.alerts.check(self.cfg["alerts"], stats):
+            self._all(a)
+            self.happened({"event": "alert"})
+        for ev in self.watcher.look(bool((stats.get("meeting") or {}).get("id")), rules.locked()):
+            self.happened(ev)
+
+    # ---------- the app in front
+
+    def _front_changed(self, a: dict):
+        self._all({"type": "front", "exe": a["exe"], "name": a["name"]})
+        if self._behind:
+            self.happened({"event": "app_leave", "app": self._behind})
+        self._behind = a["exe"]
+        self.happened({"event": "app_front", "app": a["exe"]})
+
+    async def do_front_apps(self, client, args):
+        return {"type": "front_apps", "items": await self.loop.run_in_executor(None, front.running)}
+
+    async def do_page_app(self, client, args):
+        exe = str(args.get("app") or "").lower().strip()[:80]
+        for p in self.cfg["key_pages"]:
+            if exe and p.get("app") == exe:   # one page for each app
+                p.pop("app")
+                p.pop("app_name", None)
+            if p["id"] == args.get("id"):
+                p.pop("app", None)
+                p.pop("app_name", None)
+                if exe:
+                    p.update(app=exe, app_name=str(args.get("name") or exe)[:40])
+        self.cfg["key_pages"] = own_keys.pages(self.cfg["key_pages"])
+        self.agent._launcher_changed()
+
+    async def do_packs(self, client, args):
+        return {"type": "packs", "items": packs.shown()}
+
+    async def do_pack_add(self, client, args):
+        if args.get("id") not in packs.PACKS:
+            raise ValueError("There is no such page")
+        ps, apps = self.cfg["key_pages"], self.cfg["apps"]
+        name, exe, items = packs.build(args["id"])
+        if len(ps) >= own_keys.MAX_PAGES or len(apps) + len(items) > own_keys.MAX_KEYS:
+            raise ValueError("There is no room for another page")
+        page = {"id": secrets.token_hex(4), "name": name[:24]}
+        if not any(p.get("app") == exe for p in ps):
+            page.update(app=exe, app_name=name)
+        ps.append(page)
+        apps += [{**i, "page": page["id"]} for i in items]
+        self.agent._launcher_changed()
+        return f"Added a page for {name}"
+
+    # ---------- volume of each app
+
+    async def do_mixer_watch(self, client, args):
+        group = self.watching.setdefault("mixer", set())
+        (group.add if args.get("on") else group.discard)(client)
+        self._settle_watching()
+        if args.get("on"):
+            self.mixer.look()
+            return self.mixer.state
+
+    async def do_mixer_set(self, client, args):
+        self.mixer.set(str(args.get("app", "")), args.get("level"), args.get("muted"))
+
+    async def do_mixer_device(self, client, args):
+        self.mixer.use(str(args.get("id", "")))
+        self.agent.audio.look()
+
+    # ---------- history and alerts
+
+    async def do_history(self, client, args):
+        return self.history.message(str(args.get("span", "hour")))
+
+    def alerts_msg(self):
+        return {"type": "alerts", "items": self.cfg["alerts"]}
+
+    def _put(self, key: str, item: dict, most: int):
+        rows = self.cfg[key]
+        i = next((i for i, r in enumerate(rows) if r["id"] == item["id"]), None)
+        if i is not None:
+            rows[i] = item
+        elif len(rows) >= most:
+            raise ValueError(f"{most} is the most")
+        else:
+            rows.append(item)
+        self._save()
+
+    async def do_alert_set(self, client, args):
+        item = history.clean_alert(args.get("item"))
+        if not item:
+            raise ValueError("Choose what to watch and its level")
+        self._put("alerts", item, 20)
+        self._all(self.alerts_msg())
+
+    async def do_alert_remove(self, client, args):
+        self.cfg["alerts"] = [a for a in self.cfg["alerts"] if a["id"] != args.get("id")]
+        self._save()
+        self._all(self.alerts_msg())
+
+    # ---------- the PC's notifications
+
+    def notes_msg(self):
+        n = self.cfg["notes"]
+        items = [x for x in self.notes.items if x["app"] not in n["hidden"]] if n["on"] else []
+        self.icons.update(x["icon"] for x in items if x["icon"])
+        return {"type": "notes", "on": n["on"], "hidden": n["hidden"], "items": items, "problem": self.notes.problem if n["on"] else None}
+
+    def send_notes(self):
+        self._all(self.notes_msg())
+
+    def _fresh_note(self, x: dict):
+        if self.cfg["notes"]["on"] and x["app"] not in self.cfg["notes"]["hidden"]:
+            self._all({"type": "note", **x})
+
+    def _settle_notes(self):
+        on = self.cfg["notes"]["on"] and any(c.role == "dock" for c in self.agent.clients.values())
+        (self.notes.wanted.set if on else self.notes.wanted.clear)()
+
+    async def do_notes_set(self, client, args):
+        n = self.cfg["notes"]
+        if "on" in args:
+            n["on"] = bool(args["on"])
+            if not n["on"]:
+                self.notes.forget()
+        app = str(args.get("app") or "")[:60]
+        if app:
+            n["hidden"] = [x for x in n["hidden"] if x != app] + ([] if args.get("show") else [app])
+        self._save()
+        self._settle_notes()
+        self.send_notes()
+
+    async def do_notes_dismiss(self, client, args):
+        self.notes.dismiss(args.get("ids") or [])
+
+    # ---------- rules
+
+    def rules_msg(self):
+        return {"type": "rules", "items": self.cfg["rules"]}
+
+    def happened(self, ev: dict):
+        for r in self.watcher.matching(self.cfg["rules"], ev):
+            asyncio.ensure_future(self._follow(r))
+
+    async def _follow(self, r: dict, client=None):
+        if r["phone"]:
+            self._all({"type": "do", "rule": r["name"], **r["phone"]})
+        if r["steps"]:
+            by = client or self.agent.nobody
+            try:
+                await own_keys.run(r["steps"], lambda action, args: self.agent.run_cmd(by, action, args))
+            except Exception as e:
+                if client:
+                    raise
+                self._all({"type": "result", "id": -1, "action": "rule", "ok": False, "message": f"{r['name']}: {e}"})
+
+    async def do_rule_set(self, client, args):
+        item = rules.clean(args.get("item"))
+        if not item:
+            raise ValueError("A rule needs something that starts it and something to do")
+        self._put("rules", item, 40)
+        self._all(self.rules_msg())
+
+    async def do_rule_remove(self, client, args):
+        self.cfg["rules"] = [r for r in self.cfg["rules"] if r["id"] != args.get("id")]
+        self._save()
+        self._all(self.rules_msg())
+
+    async def do_rule_try(self, client, args):
+        item = rules.clean(args.get("item"))
+        if not item:
+            raise ValueError("Nothing to try yet")
+        await self._follow(item, client)
+
+    # ---------- soundboard
+
+    def sounds_msg(self):
+        return {"type": "sounds", "items": sounds.sounds(self.sounds.folder), "playing": list(self.sounds.playing), "volume": self.sounds.volume}
+
+    def _sounds_changed(self, problem):
+        if problem:
+            self._all({"type": "result", "id": -1, "action": "sound", "ok": False, "message": problem})
+        self._all(self.sounds_msg())
+
+    async def do_sounds(self, client, args):
+        return self.sounds_msg()
+
+    async def do_sound_play(self, client, args):
+        self.sounds.play(str(args.get("file", "")))
+
+    async def do_sound_stop(self, client, args):
+        self.sounds.stop()
+
+    async def do_sound_volume(self, client, args):
+        self.sounds.set_volume(args.get("level", 80))
+
+    # ---------- files for the phone
+
+    async def do_files(self, client, args):
+        return {"type": "files", "items": self.outbox.items()}
+
+    async def do_file_piece(self, client, args):
+        return await self.loop.run_in_executor(None, self.outbox.piece, str(args.get("id")), int(args.get("offset", 0)))
+
+    async def do_file_forget(self, client, args):
+        self.outbox.drop(str(args.get("id")))
+
+    async def do_send_files(self, client, args):
+        new = self.outbox.offer(args.get("paths") or [])
+        if not new:
+            raise ValueError("Those files can't be read")
+        items = [x for x in self.outbox.items() if x["id"] in new]
+        self._all({"type": "file_offer", "items": items})
+        self._all({"type": "files", "items": self.outbox.items()})
+        if not any(c.role == "dock" for c in self.agent.clients.values()):
+            return "Waiting for a phone to connect"
+        return f"Sent {items[0]['name']} to the phone" if len(items) == 1 else f"Sent {len(items)} files to the phone"

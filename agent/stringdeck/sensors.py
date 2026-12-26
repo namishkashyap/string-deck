@@ -145,6 +145,7 @@ class Stats:
         self._net = psutil.net_io_counters()
         self._net_t = time.monotonic()
         self._procs = {}
+        self._procs_t = time.monotonic()
         self.cpu_name = cpu_name()
         self.cores = psutil.cpu_count()
         self.system_drive = os.environ.get("SystemDrive", "C:")
@@ -179,19 +180,14 @@ class Stats:
         }
 
     def processes(self, limit: int = 15) -> dict:
-        seen = {}
-        rows = []
-        for p, info in procs.scan("name", "memory_info"):
-            proc = self._procs.get(p.pid) or p
-            seen[p.pid] = proc
-            try:
-                cpu = proc.cpu_percent(None) / self.cores
-                mem = info["memory_info"].rss if info["memory_info"] else 0
-            except (psutil.NoSuchProcess, psutil.AccessDenied):
+        now, table, rows = time.monotonic(), procs.table(), []
+        gone = max(now - self._procs_t, 0.001) * self.cores
+        for pid, (name, mem, used, start) in table.items():
+            if not pid or not name:
                 continue
-            if p.pid == 0 or not info["name"]:
-                continue
-            rows.append({"pid": p.pid, "name": info["name"], "cpu": round(cpu, 1), "mem": mem})
-        self._procs = seen
+            before = self._procs.get(pid)
+            cpu = 100 * (used - before[2]) / gone if before and before[3] == start else 0.0
+            rows.append({"pid": pid, "name": name, "cpu": round(max(0.0, min(100.0, cpu)), 1), "mem": mem})
+        self._procs, self._procs_t = table, now
         rows.sort(key=lambda r: (r["cpu"], r["mem"]), reverse=True)
         return {"type": "procs", "items": rows[:limit]}

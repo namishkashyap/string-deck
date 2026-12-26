@@ -105,9 +105,8 @@ class Audio(threading.Thread):
         dev = self._enum.GetDefaultAudioEndpoint(0, 1)
         now = dev.GetId()
         if self._ep is None or now != self._id:  # first time, or the sound moved to other speakers
-            from ctypes import POINTER, cast
             from comtypes import CLSCTX_ALL
-            self._ep = cast(dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None), POINTER(IAudioEndpointVolume))
+            self._ep = dev.Activate(IAudioEndpointVolume._iid_, CLSCTX_ALL, None).QueryInterface(IAudioEndpointVolume)
             self._id = now
         return self._ep
 

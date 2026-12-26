@@ -5,7 +5,7 @@ A custom key in config.json (beside the launcher's app, run and action items):
    "steps": [{"do": "keys", "keys": ["ctrl", "alt", "s"]}, {"do": "wait", "ms": 500}, {"do": "text", "text": "final"}],
    "off":  {"name": "...", "steps": [...]},     an on/off key: the second tap does these
    "hold": {"steps": [...]}}                    holding the key does these
-Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | action {"action": one of ACTIONS}.
+Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | sound {"file"} | action {"action": one of ACTIONS}.
 Pages of keys are config.json's "key_pages": [{"id": "main", "name": "Keys"}, ...]; a key without "page" is on the first.
 """
 import asyncio
@@ -60,6 +60,9 @@ def _step(s) -> dict | None:
             return {"do": "open", "app": str(s["app"]).strip()[:300], **named}
         run = str(s.get("run", "")).strip().strip('"')[:400]
         return {"do": "open", "run": run, **named} if run else None
+    if do == "sound":
+        name = os.path.basename(str(s.get("file", ""))).strip()[:120]
+        return {"do": "sound", "file": name} if name else None
     if do == "wait":
         try:
             return {"do": "wait", "ms": max(50, min(MAX_WAIT, int(s.get("ms", 500))))}
@@ -108,10 +111,12 @@ def pages(value) -> list:
         if not isinstance(p, dict):
             continue
         pid, name = str(p.get("id", "")), str(p.get("name", "")).strip()[:24]
+        app = str(p.get("app") or "").lower().strip()[:80]   # the app it is for: it comes up when that app is in front
+        app = {"app": app, "app_name": str(p.get("app_name") or app)[:40]} if re.fullmatch(r'[^\\/:*?"<>|]+\.exe', app) else {}
         if pid == "main":
-            out[0]["name"] = name or "Keys"
+            out[0].update(name=name or "Keys", **app)
         elif re.fullmatch(r"[a-z0-9]{1,16}", pid) and pid not in {q["id"] for q in out} and len(out) < MAX_PAGES:
-            out.append({"id": pid, "name": name or f"Page {len(out) + 1}"})
+            out.append({"id": pid, "name": name or f"Page {len(out) + 1}", **app})
     return out
 
 
@@ -160,6 +165,8 @@ async def run(steps: list, act):
             await loop.run_in_executor(None, screen.type_text, s["text"])
         elif do == "open":
             await loop.run_in_executor(None, _open, s)
+        elif do == "sound":
+            await act("sound_play", {"file": s["file"]})
         elif do == "action":
             await act(s["action"] if s["action"] in ACTIONS else "key_" + s["action"], {})
 

@@ -8,3 +8,6 @@ winrt-Windows.Storage.Streams>=3
 winrt-Windows.Foundation>=3
 winrt-Windows.Foundation.Collections>=3
 Pillow>=10
+winrt-Windows.UI.Notifications>=3
+winrt-Windows.UI.Notifications.Management>=3
+winrt-Windows.ApplicationModel>=3

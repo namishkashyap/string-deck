@@ -27,6 +27,7 @@ Now Playing: agent -> {"type":"media",...} and {"type":"media_art",...}; client 
 Stream: client -> stream_watch{on} while its Stream page shows; then agent -> {"type":"stream","obs":...,"graphics":{...}} on
   every change and {"type":"stream_shot","scene","jpg":base64}; client -> stream_obs{do,...} (see obs.py), stream_gfx{do,...}
   (see overlay.py), stream_overlay (adds the graphics to the scene), stream_open{allow?} (opens OBS)
+More (pages that follow the app in front, mixer, history, alerts, notifications, rules, sounds, files for the phone): extras.py.
 Assistant: client -> assistant{text, rid}; agent -> {"type":"assistant","rid","heard","say","steps","undo"} (assistant.py).
   key_<name> presses one of the launcher's shortcut keys (key_screenshot, key_snip...).
 Calls: stats carry "meeting" {id, app, can, mic, cam, hand, mic_apps, cam_apps} (the call on this PC, in any app or browser
@@ -55,10 +56,11 @@ from . import apps as launcher
 from . import keys as own_keys
 from . import brightness, clipboard, controls, dockconfig, media, meeting, obs, overlay, pcinfo, screen, wallpaper
 from .assistant import Assistant
+from .extras import FEATURES, Extras
 from .sensors import SensorThread, Stats
 
 VERSION = "0.7.1-beta.1"
-ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent"}
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
 LAYOUTS = INBOX / "Layouts"
@@ -66,7 +68,7 @@ MAX_FILE = 2 * 2**30
 
 
 # Commands that can run for seconds: a key's steps (with waits), and waiting for a shortcut on the PC's keyboard.
-TAKES_A_WHILE = {"launch", "try_steps", "record_keys"}
+TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try"}
 
 
 class Client:
@@ -117,6 +119,9 @@ class Agent:
         self._adding = asyncio.Lock()
         self.overlay = overlay.Overlay(self.cfg, lambda: config_store.save(self.cfg), self._stream_soon)
         self._stream_due = False
+        self.broadcast = broadcast
+        self.nobody = Client(None, "", "rule", "dock")   # a rule does its steps without a phone
+        self.more = Extras(self, INBOX)
 
     def start_media(self, loop):
         def send(m):
@@ -165,6 +170,7 @@ class Agent:
         msg = {
             "type": "welcome",
             "version": VERSION,
+            "features": FEATURES,
             "name": self.cfg["name"],
             "os": self.details.get("os", "Windows"),
             "model": self.details.get("model"),
@@ -324,6 +330,8 @@ class Agent:
         if action in ADMIN_ACTIONS and client.role != "admin":
             raise PermissionError("Only the String Deck app on this PC can change that")
 
+        if action in self.more.handlers:
+            return await self.more.handlers[action](client, args)
         if action in controls.VK:
             controls.press(controls.VK[action])
             if action in REFRESHES_STATE:
@@ -368,7 +376,7 @@ class Agent:
             return await blocking(launcher.launch, item)
         if action == "get_icon":
             key = str(args.get("key", ""))
-            if key not in {launcher.icon_key(a) for a in self.cfg["apps"]} and not key.startswith("app:"):
+            if key not in {launcher.icon_key(a) for a in self.cfg["apps"]} | self.more.icons and not key.startswith("app:"):
                 raise ValueError("Unknown icon")
             png = await blocking(launcher.icon_png, key)
             return {"type": "icon", "key": key, "png": base64.b64encode(png).decode() if png else None}
@@ -515,7 +523,7 @@ class Agent:
         if action == "get_clips":
             return json.loads(self.clip_history_msg())
         if action == "file_begin":
-            return self._file_begin(client, str(args.get("name", "file")), int(args.get("size", 0)))
+            return self._file_begin(client, str(args.get("name", "file")), int(args.get("size", 0)), args.get("to") == "sounds")
         if action == "file_chunk":
             up = self._uploads.get(str(args.get("id")))
             if not up or up["client"] is not client:
@@ -618,16 +626,17 @@ class Agent:
 
     # ---------- files from the phone ----------
 
-    def _file_begin(self, client, name: str, size: int) -> dict:
+    def _file_begin(self, client, name: str, size: int, sound: bool = False) -> dict:
         if size <= 0 or size > MAX_FILE:
             raise ValueError("Files up to 2 GB can be sent")
         name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", os.path.basename(name)).strip(" .") or "file"
-        INBOX.mkdir(parents=True, exist_ok=True)
-        path = INBOX / name
+        folder = self.more.sounds.folder if sound else INBOX
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / name
         stem, ext, n = path.stem, path.suffix, 1
         while path.exists():
             n += 1
-            path = INBOX / f"{stem} ({n}){ext}"
+            path = folder / f"{stem} ({n}){ext}"
         tid = secrets.token_hex(6)
         self._uploads[tid] = {"path": path, "file": open(path.with_suffix(path.suffix + ".part"), "wb"),
                               "size": size, "got": 0, "client": client}
@@ -644,6 +653,9 @@ class Agent:
             raise ValueError("The file arrived incomplete")
         part.rename(up["path"])
         self.last_file = up["path"]
+        if up["path"].parent == self.more.sounds.folder:
+            self._send_all(json.dumps(self.more.sounds_msg()), "dock")
+            return f"Added {up['path'].stem}"
         return f"Saved {up['path'].name} in Downloads\\String Deck"
 
     def _file_abort(self, tid: str):
@@ -743,12 +755,16 @@ class Agent:
         await ws.send(self.launcher_msg())
         if role == "dock":
             await ws.send(self.clip_history_msg())
+            for m in self.more.hello():
+                await ws.send(m)
             if self.media:
                 if self.media.art:
                     await ws.send(json.dumps(self.media.art))
                 await ws.send(json.dumps(self.media.state))
         await ws.send(self._stats_text())
         self.clients[ws] = client
+        if role == "dock":
+            self.more.joined(client)
         self._send_all(self.clients_msg(), role="admin")
         try:
             async for raw in ws:
@@ -772,6 +788,7 @@ class Agent:
             if self._recording is client:  # nobody is waiting for the shortcut any more
                 self.recorder.stop()
             self.clients.pop(ws, None)
+            self.more.gone(client)
             self._watchers_changed()
             self._send_all(self.clients_msg(), role="admin")
             print(f"[dock] {role} disconnected ({ip})")
@@ -950,9 +967,11 @@ class Agent:
         (self.sensors.wanted.set if self.clients else self.sensors.wanted.clear)()
         self.meetings.set_active(any(c.role == "dock" for c in self.clients.values()))
         if not self.clients:
+            self.more.tick(None)
             return
         now = time.monotonic()
         self._send_all(self._stats_text())
+        self.more.tick(self.last_stats)
         if now - self._procs_at >= 3:
             self._procs_at = now
             procs = await asyncio.get_running_loop().run_in_executor(None, self.stats.processes)
@@ -1043,6 +1062,7 @@ async def main(cfg: dict):
     agent.details = await loop.run_in_executor(None, pcinfo.details)
     asyncio.create_task(agent.watch_clipboard())
     agent.start_media(loop)
+    agent.more.start()
     agent.stream_task = asyncio.create_task(agent.start_stream())
     await loop.create_datagram_endpoint(lambda: Discovery(cfg), local_addr=("0.0.0.0", cfg["discovery_port"]),
                                         allow_broadcast=True)
