@@ -25,7 +25,7 @@ from . import config as config_store
 from . import keys as own_keys
 from . import front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, twitch
 
-FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat"]
+FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat", "double", "pics", "share"]
 PLUGINS = Path(os.environ.get("STRINGDECK_PLUGINS") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "StringDeck" / "plugins")
 
 

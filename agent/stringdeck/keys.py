@@ -4,12 +4,15 @@ A custom key in config.json (beside the launcher's app, run and action items):
   {"id": "9f2c01ab", "name": "Export PNG", "icon": "image", "color": "#FF7A59", "page": "3b0d",
    "steps": [{"do": "keys", "keys": ["ctrl", "alt", "s"]}, {"do": "wait", "ms": 500}, {"do": "text", "text": "final"}],
    "off":  {"name": "...", "steps": [...]},     an on/off key: the second tap does these
-   "hold": {"steps": [...]}}                    holding the key does these
+   "hold": {"steps": [...]},                    holding the key does these
+   "double": {"steps": [...]},                  two quick taps do these
+   "pic": "3f2a91c07be4d5a6.webp"}              its own picture or GIF in place of the icon (pictures.py)
 Steps: keys | text | open {"app": id} or {"run": file, folder, link or program} | wait {"ms"} | sound {"file"} |
   home {"id": Home Assistant entity, "name"} | web {"url", "method", "body"} | plugin {"file", "action"} | action {"action": one of ACTIONS}.
 Pages of keys are config.json's "key_pages": [{"id": "main", "name": "Keys"}, ...]; a key without "page" is on the first.
 """
 import asyncio
+import base64
 import ctypes
 import json
 import os
@@ -23,7 +26,7 @@ from ctypes import wintypes as wt
 from pathlib import Path
 
 from . import apps as launcher
-from . import screen
+from . import pictures, screen
 
 MAX_KEYS, MAX_PER_PAGE, MAX_PAGES, MAX_STEPS, MAX_WAIT, MAX_TEXT = 200, 48, 12, 20, 30_000, 2000
 # What an "action" step can do, besides the built-in shortcut keys. Nothing here can lose work.
@@ -92,11 +95,13 @@ def _steps(value) -> list:
 
 
 def look(item: dict) -> dict:
-    """The parts any key can have: its page, icon and colour."""
+    """The parts any key can have: its page, picture or icon, and colour."""
     out = {}
     if re.fullmatch(r"[a-z0-9]{1,16}", str(item.get("page") or "")) and item["page"] != "main":
         out["page"] = item["page"]
-    if re.fullmatch(r"[a-z0-9_]{1,30}", str(item.get("icon") or "")):
+    if pictures.NAME.fullmatch(str(item.get("pic") or "")):
+        out["pic"] = item["pic"]
+    elif re.fullmatch(r"[a-z0-9_]{1,30}", str(item.get("icon") or "")):
         out["icon"] = item["icon"]
     if re.fullmatch(r"#[0-9A-Fa-f]{6}", str(item.get("color") or "")):
         out["color"] = item["color"].upper()
@@ -110,11 +115,12 @@ def clean(item: dict) -> dict | None:
         return None
     kid = str(item.get("id") or "")
     out = {"id": kid if re.fullmatch(r"[0-9a-f]{8}", kid) else secrets.token_hex(4), "name": name, "steps": steps, **look(item)}
-    off, hold = item.get("off"), item.get("hold")
+    off = item.get("off")
     if isinstance(off, dict) and _steps(off.get("steps")):
         out["off"] = {"name": str(off.get("name", "")).strip()[:40], "steps": _steps(off["steps"])}
-    if isinstance(hold, dict) and _steps(hold.get("steps")):
-        out["hold"] = {"steps": _steps(hold["steps"])}
+    for more in ("hold", "double"):
+        if isinstance(item.get(more), dict) and _steps(item[more].get("steps")):
+            out[more] = {"steps": _steps(item[more]["steps"])}
     return out
 
 
@@ -300,6 +306,12 @@ class Recorder:
 # ---------- layouts kept as files ----------
 
 EXT = ".stringdeck.json"
+MAX_LAYOUT = 24_000_000
+
+
+def parts(item: dict) -> list:
+    """Everything a key can do: its tap, second tap, hold and double tap."""
+    return [item] + [item[k] for k in ("off", "hold", "double") if item.get(k)]
 
 
 def save_layout(folder: Path, name: str, items: list, key_pages: list) -> Path:
@@ -309,14 +321,21 @@ def save_layout(folder: Path, name: str, items: list, key_pages: list) -> Path:
     while path.exists():
         n += 1
         path = folder / f"{stem} ({n}){EXT}"
-    path.write_text(json.dumps({"string_deck_keys": 1, "name": stem, "pages": key_pages, "keys": items}, indent=2, ensure_ascii=False),
+    pics, room = {}, MAX_LAYOUT * 2 // 3
+    for n in dict.fromkeys(a["pic"] for a in items if a.get("pic")):
+        data = pictures.read(n)
+        if data and len(data) * 4 // 3 < room:
+            pics[n] = base64.b64encode(data).decode()
+            room -= len(pics[n])
+    out = {"string_deck_keys": 1, "name": stem, "pages": key_pages, "keys": items, **({"pictures": pics} if pics else {})}
+    path.write_text(json.dumps(out, indent=2, ensure_ascii=False),
                     encoding="utf-8")
     return path
 
 
-def read_layout(path: Path) -> tuple:
-    """(pages, keys) of a layout file, checked like anything else that is stored."""
-    if path.stat().st_size > 2_000_000:
+def read_layout(path: Path, use: bool = False) -> tuple:
+    """(pages, keys) of a layout file, checked like anything else that is stored. [use] also takes in its pictures."""
+    if path.stat().st_size > MAX_LAYOUT:
         raise ValueError("That file is too big to be a key layout")
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -324,7 +343,17 @@ def read_layout(path: Path) -> tuple:
     except (ValueError, AssertionError):
         raise ValueError("That isn't a String Deck key layout") from None
     ps = pages(data.get("pages"))
-    return ps, settle([c for c in (launcher.clean(a) for a in data["keys"][:MAX_KEYS]) if c], ps)
+    items = settle([c for c in (launcher.clean(a) for a in data["keys"][:MAX_KEYS]) if c], ps)
+    if use:
+        for n, b64 in list(data["pictures"].items())[:MAX_KEYS] if isinstance(data.get("pictures"), dict) else []:
+            try:
+                pictures.take(str(n), base64.b64decode(b64))
+            except (ValueError, TypeError):
+                pass
+        for a in items:
+            if a.get("pic") and pictures.read(a["pic"]) is None:
+                del a["pic"]
+    return ps, items
 
 
 def opens(items: list) -> list:
@@ -333,7 +362,7 @@ def opens(items: list) -> list:
     for a in items:
         if a.get("run"):
             out.append(a["run"])
-        for part in (a, a.get("off") or {}, a.get("hold") or {}):
+        for part in parts(a):
             for s in part.get("steps") or []:
                 if s["do"] == "open":
                     out.append(s.get("run") or s.get("name") or s["app"])
@@ -348,7 +377,7 @@ def opens(items: list) -> list:
 
 def types_text(items: list) -> list:
     """Every text these keys type. Shown whole: a text can be a command typed into the Run box."""
-    return list(dict.fromkeys(s["text"] for a in items for part in (a, a.get("off") or {}, a.get("hold") or {})
+    return list(dict.fromkeys(s["text"] for a in items for part in parts(a)
                               for s in part.get("steps") or [] if s["do"] == "text"))
 
 

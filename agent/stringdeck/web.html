@@ -141,15 +141,21 @@ function keys() {
     const b = make("button"); b.dataset.i = i;
     if (k.on != null) b.setAttribute("aria-pressed", !!k.on);
     const png = k.icon && icons[k.icon];
-    if (png) { const im = make("img"); im.alt = ""; im.src = "data:image/png;base64," + png; b.append(im); }
+    if (png) { const im = make("img"); im.alt = ""; im.src = "data:image/" + (/^pic:.*\.(webp|gif)$/.exec(k.icon) || [, "png"])[1] + ";base64," + png; b.append(im); }
     else { const t = make("i", (k.name || "?").trim().slice(0, 1).toUpperCase()); t.setAttribute("aria-hidden", "true"); if (/^#[0-9a-f]{6}$/i.test(k.color || "")) { t.style.background = k.color; const [r, g, l] = [1, 3, 5].map(n => parseInt(k.color.substr(n, 2), 16)); t.style.color = r * 3 + g * 6 + l > 1300 ? "#101214" : "#fff"; } b.append(t);
       if (k.icon && !(k.icon in icons)) { icons[k.icon] = null; cmd("get_icon", {key: k.icon}); } }
     b.append(make("span", k.name));
     let t, done;
     b.onpointerdown = () => { done = false; if (k.own && k.own.hold) t = setTimeout(() => { done = true; cmd("launch", {index: i, hold: true}); }, 500); };
+    let one;   // the single tap waits for a second one only on a key that has a double tap
     b.onpointerup = b.onpointerleave = b.onpointercancel = () => clearTimeout(t);
     b.oncontextmenu = e => e.preventDefault();
-    b.onclick = () => { if (!done) cmd("launch", {index: i}); done = false; };
+    b.onclick = () => {
+      if (done) { done = false; return; }
+      if (!(k.own && k.own.double)) return cmd("launch", {index: i});
+      if (one) { clearTimeout(one); one = null; cmd("launch", {index: i, how: "double"}); }
+      else one = setTimeout(() => { one = null; cmd("launch", {index: i}); }, 280);
+    };
     return b;
   }));
   if (on != null) { const b = $("keys").querySelector('[data-i="' + on + '"]'); if (b) b.focus(); }

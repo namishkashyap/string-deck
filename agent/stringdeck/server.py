@@ -16,7 +16,10 @@ Launcher: agent -> {"type":"launcher","items":[{"name","kind":"app|run|link|key"
   client -> set_key{index?, page, item}, set_look{index,name,icon,color}, key_page{index,page}, try_steps{steps}, page_add{name, app?, app_name?},
   page_rename{id,name, app?, app_name?}, page_remove{id}, record_keys -> {"type":"recorded","keys"} (one shortcut from the PC's keyboard), record_stop,
   layout_list -> {"type":"layouts"}, layout_save{name}, layout_load{file}
-  client -> launch{index, hold?}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
+  share_make{page | index} -> {"type":"share","name","parts","keys","opens","types","pictures"} (the texts of QR codes, qrshare.py),
+  share_open{parts} -> {"type":"shared","name","keys","opens","types"}, share_add{parts, page},
+  set_picture{data, start?, end?} -> {"type":"picture","name"} (your own picture for a key, sent in pieces)
+  client -> launch{index, how: hold|double?}, get_icon{key} -> {"type":"icon","key","png":base64}, get_installed -> {"type":"installed"},
   get_wallpaper -> {"type":"wallpaper","data":base64 JPEG|null} (the desktop picture, for the ambient page),
             add_app{id,name} | add_key{action}, remove_app{index}, move_app{index,to}, set_tiles{tiles, cols?, rows?}
 Clipboard: agent -> {"type":"clip","text","at","from":"pc"|"phone"} and {"type":"clip_history","items":[...]};
@@ -33,7 +36,7 @@ Assistant: client -> assistant{text, rid}; agent -> {"type":"assistant","rid","h
 Calls: stats carry "meeting" {id, app, can, mic, cam, hand, mic_apps, cam_apps} (the call on this PC, in any app or browser
   tab, and its state); client -> meeting{do: mic|cam|share|hand|leave|deafen} presses that call's own button (meeting.py).
 Remote screen: a second connection with role "screen" (see screen.py for its messages).
-Admin (the Windows app, from this PC only) can also: set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code, quit_agent,
+Admin (the Windows app, from this PC only) can also: usb, usb_set{on, get?} -> {"type":"usb",...} (usb.py), set_dock, apply_preset, reset_dock, get_apps, set_apps, new_pair_code, quit_agent,
 and receives {"type":"clients","items":[...]} when phones come and go.
 """
 import asyncio
@@ -54,13 +57,13 @@ from websockets.exceptions import ConnectionClosed
 from . import config as config_store
 from . import apps as launcher
 from . import keys as own_keys
-from . import brightness, clipboard, controls, dockconfig, fps, media, meeting, obs, overlay, pcinfo, screen, wallpaper, webpage
+from . import brightness, clipboard, controls, dockconfig, fps, media, meeting, obs, overlay, pcinfo, pictures, qrshare, screen, usb, wallpaper, webpage
 from .assistant import Assistant
 from .extras import FEATURES, Extras
 from .sensors import SensorThread, Stats
 
 VERSION = "0.7.1-beta.2"
-ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set"}
+ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set", "usb", "usb_set"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
 LAYOUTS = INBOX / "Layouts"
@@ -68,7 +71,7 @@ MAX_FILE = 2 * 2**30
 
 
 # Commands that can run for seconds: a key's steps (with waits), and waiting for a shortcut on the PC's keyboard.
-TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try", "home", "home_tap", "home_set", "plugins", "plugin_run"}
+TAKES_A_WHILE = {"launch", "try_steps", "record_keys", "rule_try", "home", "home_tap", "home_set", "plugins", "plugin_run", "usb_set"}
 
 
 class Client:
@@ -76,6 +79,7 @@ class Client:
         self.ws, self.ip, self.app, self.role = ws, ip, app, role
         self.since = time.time()
         self.stream = False  # its Stream page is showing
+        self.picture = bytearray()  # a key's picture on its way from this phone
         self.tiles = None  # the Home tiles this phone's app can draw; None = an app that doesn't say
 
 
@@ -122,6 +126,8 @@ class Agent:
         self.broadcast = broadcast
         self.nobody = Client(None, "", "rule", "dock")   # a rule does its steps without a phone
         self.more = Extras(self, INBOX)
+        self.usb = usb.Usb(self.cfg, lambda: config_store.save(self.cfg), lambda: self._send_all(json.dumps(self.usb.state()), "admin"))
+        pictures.tidy({a.get("pic") for a in self.cfg["apps"]})
 
     def start_media(self, loop):
         def send(m):
@@ -192,7 +198,7 @@ class Agent:
             run = a.get("run", "")
             kind = "own" if a.get("steps") else "key" if a.get("action") else "app" if a.get("app") else "link" if "://" in run or run.endswith(":") else "run"
             it = {"name": a["name"], "kind": kind, "icon": launcher.icon_key(a), "action": a.get("action"),
-                  "page": a.get("page", "main"), "glyph": a.get("icon"), "color": a.get("color")}
+                  "page": a.get("page", "main"), "glyph": None if a.get("pic") else a.get("icon"), "color": a.get("color")}
             if kind == "own":
                 on = a["id"] in self.key_on
                 it.update(on=on, own=a)
@@ -315,10 +321,10 @@ class Agent:
         finally:
             del self._key_runs[kid]
 
-    async def _press(self, client: Client, item: dict, hold: bool):
+    async def _press(self, client: Client, item: dict, how: str):
         kid = item["id"]
-        if hold and item.get("hold"):
-            await self._run_steps(client, kid, item["hold"]["steps"])
+        if how in ("hold", "double") and item.get(how):
+            await self._run_steps(client, kid, item[how]["steps"])
         elif item.get("off"):
             on = kid in self.key_on
             if not await self._run_steps(client, kid, item["off"]["steps"] if on else item["steps"]):
@@ -380,11 +386,11 @@ class Agent:
         if action == "launch":
             item = self.cfg["apps"][int(args["index"])]
             if item.get("steps"):
-                return await self._press(client, item, bool(args.get("hold")))
+                return await self._press(client, item, "hold" if args.get("hold") else str(args.get("how", "")))
             return await blocking(launcher.launch, item)
         if action == "get_icon":
             key = str(args.get("key", ""))
-            if key not in {launcher.icon_key(a) for a in self.cfg["apps"]} | self.more.icons and not key.startswith("app:"):
+            if key not in {launcher.icon_key(a) for a in self.cfg["apps"]} | self.more.icons and not key.startswith(("app:", "pic:")):
                 raise ValueError("Unknown icon")
             png = await blocking(launcher.icon_png, key)
             return {"type": "icon", "key": key, "png": base64.b64encode(png).decode() if png else None}
@@ -429,6 +435,9 @@ class Agent:
                 self.cfg["apps"].append(item)
             else:
                 i = self._own_index(args)
+                for k in ("double", "pic"):   # a phone app from before these leaves them out: they stay
+                    if k not in args["item"] and self.cfg["apps"][i].get(k) and not (k == "pic" and item.get("icon")):
+                        item[k] = self.cfg["apps"][i][k]
                 item["id"] = self.cfg["apps"][i]["id"]
                 self.cfg["apps"][i] = item
                 self.key_on.discard(item["id"])
@@ -438,7 +447,8 @@ class Agent:
         if action == "set_look":  # the name, icon and colour of any key
             i = int(args["index"])
             old = self.cfg["apps"][i]
-            new = launcher.clean({**old, "name": args.get("name") or old["name"], "icon": args.get("icon"), "color": args.get("color")})
+            new = launcher.clean({**old, "name": args.get("name") or old["name"], "icon": args.get("icon"), "color": args.get("color"),
+                                  "pic": args["pic"] if "pic" in args else None if args.get("icon") else old.get("pic")})
             self.cfg["apps"][i] = new or old
             self._launcher_changed()
             return None
@@ -488,6 +498,54 @@ class Agent:
             self.cfg["key_pages"] = [p for p in self.cfg["key_pages"] if p["id"] != pid]
             self._launcher_changed()
             return None
+        if action == "set_picture":
+            if args.get("start"):
+                client.picture = bytearray()
+            client.picture += base64.b64decode(str(args.get("data", "")))
+            if len(client.picture) > pictures.MAX_UPLOAD:
+                client.picture = bytearray()
+                raise ValueError("That picture is too big. Use one under 8 MB")
+            if not args.get("end"):
+                return None
+            data, client.picture = bytes(client.picture), bytearray()
+            return {"type": "picture", "name": await blocking(pictures.add, data)}
+        if action == "share_make":
+            if args.get("index") is not None:
+                items, page = [self.cfg["apps"][int(args["index"])]], None
+                name = items[0]["name"]
+            else:
+                page = next((p for p in self.cfg["key_pages"] if p["id"] == args.get("page")), self.cfg["key_pages"][0])
+                items, name = [a for a in self.cfg["apps"] if a.get("page", "main") == page["id"]], page["name"]
+            if not items:
+                raise ValueError("There are no keys on this page")
+            return {"type": "share", "name": name, "parts": qrshare.pack(name, items, page), "keys": [a["name"] for a in items],
+                    "opens": own_keys.opens(items), "types": own_keys.types_text(items), "pictures": sum("pic" in a for a in items)}
+        if action == "share_open":
+            got = qrshare.unpack(args.get("parts"))
+            return {"type": "shared", "name": got["name"], "keys": [a["name"] for a in got["keys"]],
+                    "opens": own_keys.opens(got["keys"]), "types": own_keys.types_text(got["keys"])}
+        if action == "share_add":   # one key joins the page the phone is on; more get a page of their own
+            got = qrshare.unpack(args.get("parts"))
+            new, ps = got["keys"], self.cfg["key_pages"]
+            if len(new) == 1:
+                page = self._room_on(args.get("page"))
+            else:
+                if len(ps) >= own_keys.MAX_PAGES or len(self.cfg["apps"]) + len(new) > own_keys.MAX_KEYS:
+                    raise ValueError("There is no room for another page of keys")
+                taken = {p.get("app") for p in ps}
+                pid = secrets.token_hex(4)
+                self.cfg["key_pages"] = own_keys.pages(ps + [{"id": pid, "name": got["name"], **({} if got["app"] in taken else
+                                                              {"app": got["app"], "app_name": got["app_name"]})}])
+                page = {"page": pid}
+            self.cfg["apps"] += [{**a, **page} for a in new]
+            own_keys.settle(self.cfg["apps"], self.cfg["key_pages"])
+            self._launcher_changed()
+            return f"Added {new[0]['name']}" if len(new) == 1 else f"Added {len(new)} keys"
+        if action == "usb":
+            return self.usb.state()
+        if action == "usb_set":
+            await self.usb.set(bool(args.get("on")), bool(args.get("get")))
+            return self.usb.state()
         if action == "layout_list":
             return {"type": "layouts", "items": await blocking(own_keys.layouts, [LAYOUTS, INBOX])}
         if action == "layout_save":
@@ -499,7 +557,7 @@ class Agent:
             path = next((d / name for d in (LAYOUTS, INBOX) if name.endswith(own_keys.EXT) and (d / name).is_file()), None)
             if not path:
                 raise ValueError("That layout isn't on the PC any more")
-            ps, items = await blocking(own_keys.read_layout, path)
+            ps, items = await blocking(own_keys.read_layout, path, True)
             if not items:
                 raise ValueError("There are no keys in that layout")
             await blocking(own_keys.save_layout, LAYOUTS, time.strftime("Before change %Y-%m-%d %H.%M"), self.cfg["apps"], self.cfg["key_pages"])
@@ -1085,6 +1143,7 @@ async def main(cfg: dict):
         print(f"  USB:           adb reverse tcp:{cfg['port']} tcp:{cfg['port']}  then 127.0.0.1")
         print("")
         config_store.announce(cfg, VERSION)
+        agent.usb.start()
         try:
             await agent.pump()
         finally:

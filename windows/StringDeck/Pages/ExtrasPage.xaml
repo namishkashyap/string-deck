@@ -21,6 +21,17 @@
                 <ToggleSwitch x:Name="SendToToggle" Toggled="OnSendTo" />
             </tk:SettingsCard>
 
+            <TextBlock Text="USB cable" Style="{StaticResource GroupHeaderStyle}" />
+            <tk:SettingsCard x:Name="UsbCard" Header="Connect the phone by USB cable" Description="Faster than Wi-Fi, and works without it.">
+                <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE88E;" /></tk:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <ProgressRing x:Name="UsbRing" IsActive="False" Width="20" Height="20" />
+                    <Button x:Name="UsbOpen" Content="Open on phone" Click="OnUsbOpen" Visibility="Collapsed" />
+                    <ToggleSwitch x:Name="UsbToggle" Toggled="OnUsb" AutomationProperties.Name="Connect the phone by USB cable" />
+                </StackPanel>
+            </tk:SettingsCard>
+            <InfoBar x:Name="UsbHelp" IsOpen="False" IsClosable="False" Severity="Informational" />
+
             <TextBlock Text="Without the app" Style="{StaticResource GroupHeaderStyle}" />
             <tk:SettingsCard x:Name="WebCard" Header="Open the deck in a browser">
                 <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE774;" /></tk:SettingsCard.HeaderIcon>

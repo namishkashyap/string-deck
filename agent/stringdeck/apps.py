@@ -111,6 +111,8 @@ def launch(item: dict) -> str:
 
 def icon_key(item: dict):
     """What the phone asks for to get this item's icon, or None (built-in keys and links use phone icons)."""
+    if item.get("pic"):
+        return "pic:" + item["pic"]
     if item.get("app"):
         return "app:" + item["app"]
     run = item.get("run", "")
@@ -166,7 +168,10 @@ _icon_cache: dict = {}
 
 
 def icon_png(key: str, size: int = 128):
-    """PNG bytes of an item's icon, or None. Call from a worker thread (it initialises COM itself)."""
+    """PNG bytes of an item's icon (WebP or GIF for your own picture), or None. Call from a worker thread (it initialises COM itself)."""
+    if key.startswith("pic:"):
+        from . import pictures
+        return pictures.read(key[4:])
     if key in _icon_cache:
         return _icon_cache[key]
     kind, _, value = key.partition(":")

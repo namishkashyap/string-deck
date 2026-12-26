@@ -10,7 +10,7 @@ using Windows.Storage.Pickers;
 
 namespace StringDeck.Pages;
 
-/// <summary>Files for the phone, the browser version, smart home, Twitch chat and add-ons.</summary>
+/// <summary>Files for the phone, the USB cable, the browser version, smart home, Twitch chat and add-ons.</summary>
 public sealed partial class ExtrasPage : Page
 {
     readonly AgentLink _link = AgentLink.Instance;
@@ -27,7 +27,7 @@ public sealed partial class ExtrasPage : Page
     void Load()
     {
         var live = _link.State == LinkState.Live;
-        foreach (var c in new Control[] { SendButton, WebButton, HomeOn, HomeOff, ChatButton, LookButton, FolderButton }) c.IsEnabled = live;
+        foreach (var c in new Control[] { SendButton, WebButton, UsbToggle, UsbOpen, HomeOn, HomeOff, ChatButton, LookButton, FolderButton }) c.IsEnabled = live;
         var address = WebAddress();
         WebCard.Description = address == null ? "For an iPhone or another PC on the same Wi-Fi."
             : $"For an iPhone or another PC on the same Wi-Fi: {address}  It asks for the pairing code once.";
@@ -37,6 +37,7 @@ public sealed partial class ExtrasPage : Page
         SendToToggle.IsOn = _link.InSendTo;
         _loading = false;
         if (!live) return;
+        _ = _link.Command("usb");
         _ = _link.Command("home");
         _ = _link.Command("plugins");
         // Asking to watch is how the channel is read; stop at once so nothing stays connected for this page.
@@ -61,8 +62,12 @@ public sealed partial class ExtrasPage : Page
                 var ok = msg["ok"]?.GetValue<bool>() == true;
                 HomeOn.IsEnabled = _link.State == LinkState.Live;
                 var text = msg["message"]?.ToString();
-                if (msg["action"]?.ToString() is "send_files" or "home" or "home_set" or "chat_set" or "plugins" or "plugin_set" && !string.IsNullOrEmpty(text)) Say(text, ok);
+                if (msg["action"]?.ToString() is "send_files" or "usb_set" or "home" or "home_set" or "chat_set" or "plugins" or "plugin_set" && !string.IsNullOrEmpty(text)) Say(text, ok);
+                if (msg["action"]?.ToString() == "usb_set" && !ok) _ = _link.Command("usb");
                 if (ok && msg["action"]?.ToString() == "home_set") { HomeToken.Password = ""; _ = _link.Command("home"); }
+                break;
+            case "usb":
+                ShowUsb(msg);
                 break;
             case "home":
                 var set = msg["set"]?.GetValue<bool>() == true;
@@ -79,6 +84,65 @@ public sealed partial class ExtrasPage : Page
                 break;
         }
     }
+
+    // ---------- the USB cable
+
+    bool _hasAdb = true;
+
+    void ShowUsb(JsonObject m)
+    {
+        var on = m["on"]?.GetValue<bool>() == true;
+        var busy = m["busy"]?.GetValue<bool>() == true;
+        _hasAdb = m["adb"]?.GetValue<bool>() == true;
+        _loading = true;
+        UsbToggle.IsOn = on || busy;
+        _loading = false;
+        UsbToggle.IsEnabled = !busy;
+        UsbRing.IsActive = busy;
+        var phones = (m["phones"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Select(p => (Name: p["name"]?.ToString() ?? "Phone", State: p["state"]?.ToString())).ToList();
+        UsbOpen.Visibility = on && phones.Any(p => p.State is "ready" or "no_app") ? Visibility.Visible : Visibility.Collapsed;
+        var (text, level) = busy ? ("Getting Google's USB tool…", InfoBarSeverity.Informational)
+            : !on ? ("", InfoBarSeverity.Informational)
+            : m["problem"]?.ToString() is { Length: > 0 } bad ? (bad + ".", InfoBarSeverity.Warning)
+            : phones.Count == 0 ? ("Plug the phone in with a cable that carries data. The phone needs USB debugging once: Settings, About phone, tap Build number seven times. "
+                + "Then System, Developer options, USB debugging.", InfoBarSeverity.Informational)
+            : (string.Join("\n", phones.Select(p => p.State switch
+            {
+                "ready" => $"{p.Name} is ready. On the phone, choose Use the cable. Later it connects by itself when you plug it in.",
+                "allow" => $"Look at the phone and allow USB debugging for this PC.",
+                "no_app" => $"{p.Name} is plugged in, but String Deck isn't installed on it. Install the app, then click Open on phone.",
+                _ => $"{p.Name} is getting ready. If this stays, unplug it and plug it in again.",
+            })), phones.All(p => p.State == "ready") ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
+        UsbHelp.Message = text;
+        UsbHelp.Severity = level;
+        UsbHelp.IsOpen = text.Length > 0;
+    }
+
+    async void OnUsb(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var on = UsbToggle.IsOn;
+        if (on && !_hasAdb && await new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = "Download Google's USB tool?",
+            Content = "To talk to a phone over the cable, this PC needs Android SDK Platform-Tools from Google, about 8 MB. "
+                + "String Deck downloads it from dl.google.com and keeps it in its own folder. Google's licence applies: developer.android.com/studio/terms",
+            PrimaryButtonText = "Agree and download",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        }.ShowAsync() != ContentDialogResult.Primary)
+        {
+            _loading = true;
+            UsbToggle.IsOn = false;
+            _loading = false;
+            return;
+        }
+        _ = _link.Command("usb_set", new JsonObject { ["on"] = on, ["get"] = on && !_hasAdb });
+    }
+
+    void OnUsbOpen(object sender, RoutedEventArgs e) => _ = _link.Command("usb_set", new JsonObject { ["on"] = true });
 
     void ShowAddOns(JsonArray items)
     {
