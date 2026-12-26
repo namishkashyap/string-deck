@@ -73,8 +73,8 @@ fun PcsScreen(
     LaunchedEffect(live) { while (live) { ping(); delay(5000) } }
     val usb = host == "127.0.0.1" || host == "localhost"
 
-    Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-        Card(Modifier.weight(0.5f).fillMaxHeight(), padding = 20.dp) {
+    Sides(0.5f, 0.5f, Modifier.padding(S.pad), S.gap, false, { place ->
+        Card(place, padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(C.bg).border(1.dp, C.line, RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center) {
@@ -106,7 +106,8 @@ fun PcsScreen(
             Info("Agent", "Version ${pc.version}")
             }
         }
-        Card(Modifier.weight(0.5f).fillMaxHeight(), padding = 20.dp) {
+    }, { place ->
+        Card(place, padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Your PCs", style = T.section, color = C.textHi)
@@ -127,7 +128,7 @@ fun PcsScreen(
             Text("To wake a PC that sleeps, turn on Wake-on-LAN in its network adapter settings (and in the BIOS for a desktop).",
                 style = T.label, color = C.textLow)
         }
-    }
+    })
 }
 
 private data class PcRow(val name: String, val host: String, val saved: SavedPc?, val found: Found?, val current: Boolean) {

@@ -49,8 +49,7 @@ import dev.stringdeck.ui.theme.T
 @Composable
 fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.data.MediaState = dev.stringdeck.data.MediaState(false),
                    mediaArt: androidx.compose.ui.graphics.ImageBitmap? = null, openMeeting: () -> Unit = {}) {
-    Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-        Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    val left: @Composable () -> Unit = {
             NowPlayingCard(media, mediaArt, send, Modifier.fillMaxWidth())
             Card(Modifier.fillMaxWidth()) {
                 SectionTitle("Sound")
@@ -75,9 +74,8 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.dat
                 }
                 ActionTile(Icons.Outlined.DesktopAccessDisabled, "Turn screen off", { send("screen_off", emptyMap()) }, Modifier.fillMaxWidth())
             }
-        }
-
-        Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    }
+    val right: @Composable () -> Unit = {
             MicCard(s, send, openMeeting, Modifier.fillMaxWidth())
             Card(Modifier.fillMaxWidth()) {
                 SectionTitle("Power")
@@ -104,7 +102,10 @@ fun ControlsScreen(pc: Welcome, s: Stats?, send: Send, media: dev.stringdeck.dat
                     }
                 }
             }
-        }
+    }
+    if (isNarrow()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(S.pad), verticalArrangement = Arrangement.spacedBy(S.gap)) { left(); right() }
+    else Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
+        listOf(left, right).forEach { Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(S.gap)) { it() } }
     }
 }
 

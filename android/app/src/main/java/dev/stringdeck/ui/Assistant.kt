@@ -100,9 +100,9 @@ fun AssistantOverlay(ui: AssistantUi, level: Float, speak: Boolean, act: Assista
                 Spacer(Modifier.width(8.dp))
                 RoundIcon(Icons.Outlined.Close, "Close", size = 44.dp, onClick = act.close)
             }
-            Row(Modifier.weight(1f).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Sides(1f, 1f, Modifier.weight(1f), 24.dp, false, { place ->
                 // ---- left: the orb, the status and what was heard
-                BoxWithConstraints(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                BoxWithConstraints(place, contentAlignment = Alignment.Center) {
                     val orb = minOf(maxHeight - 96.dp, maxWidth * 0.6f, 240.dp).coerceAtLeast(96.dp)
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         StringOrb(
@@ -124,19 +124,19 @@ fun AssistantOverlay(ui: AssistantUi, level: Float, speak: Boolean, act: Assista
                         }
                     }
                 }
-                Spacer(Modifier.width(24.dp))
+            }, { place ->
                 // ---- right: the answer, or what to try
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                Box(place, contentAlignment = Alignment.Center) {
                     Crossfade(ui.say.isNotBlank(), animationSpec = tween(200), label = "answer") { answered ->
                         if (answered) AnswerCard(ui, act.undo) else TryCard(act.ask)
                     }
                 }
-            }
+            })
             // ---- bottom: suggestions or the text field, the keyboard and the mic
             Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (typing) TypeField(Modifier.weight(1f)) { act.ask(it); typing = false }
                 else Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AssistantSuggestions.take(3).forEach { s -> SuggestionChip(s) { act.ask(s) } }
+                    AssistantSuggestions.take(if (isNarrow()) 1 else 3).forEach { s -> SuggestionChip(s) { act.ask(s) } }
                 }
                 Spacer(Modifier.width(16.dp))
                 RoundIcon(Icons.Outlined.Keyboard, if (typing) "Hide keyboard" else "Type instead", size = 56.dp,

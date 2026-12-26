@@ -41,7 +41,10 @@ import java.util.Locale
 fun ProcessesScreen(procs: List<Proc>, send: (String, Map<String, Any>) -> Unit) {
     var selectedPid by remember { mutableStateOf<Int?>(null) }
     val selected = procs.firstOrNull { it.pid == selectedPid }
-    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 16.dp)) {
+    val narrow = isNarrow()
+    Row(Modifier.fillMaxSize().padding(horizontal = if (narrow) 12.dp else 24.dp, vertical = 16.dp)) {
+        // Narrow: the chosen process takes the list's place.
+        if (selected == null || !narrow)
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("Processes", style = T.title, color = C.textHi)
@@ -81,8 +84,8 @@ fun ProcessesScreen(procs: List<Proc>, send: (String, Map<String, Any>) -> Unit)
             }
         }
         if (selected != null) {
-            Spacer(Modifier.width(24.dp))
-            Column(Modifier.width(260.dp).fillMaxHeight()) {
+            if (!narrow) Spacer(Modifier.width(24.dp))
+            Column((if (narrow) Modifier.weight(1f) else Modifier.width(260.dp)).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(selected.name, style = T.title, color = C.textHi, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     ActionTile(Icons.Outlined.Close, "Close", { selectedPid = null })

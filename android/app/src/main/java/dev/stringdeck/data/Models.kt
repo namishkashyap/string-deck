@@ -118,6 +118,10 @@ data class Stats(
     val brightness: Int?, val volume: Int?, val muted: Boolean?,
     /** Apps using the mic and the camera right now, as Windows sees it. */
     val micApps: List<String> = emptyList(), val camApps: List<String> = emptyList(),
+    /** Seconds since anyone touched the PC's mouse or keyboard; null when it doesn't say. */
+    val idle: Int? = null,
+    /** Frames per second of the game in front, when MSI Afterburner (RTSS) runs on the PC. */
+    val fps: Int? = null,
     val meeting: Meeting? = null,
 )
 
@@ -172,6 +176,8 @@ internal fun parseStats(j: JSONObject): Stats {
         volume = audio?.dbl("volume")?.toInt(), muted = audio?.optBoolean("muted"),
         micApps = j.obj("meeting")?.strings("mic_apps") ?: emptyList(),
         camApps = j.obj("meeting")?.strings("cam_apps") ?: emptyList(),
+        idle = j.dbl("idle")?.toInt(),
+        fps = j.optJSONObject("fps")?.dbl("fps")?.toInt(),
         meeting = j.obj("meeting")?.let { m ->
             if (m.isNull("id")) null else Meeting(m.optString("id"), m.optString("app"), m.strings("can").toSet(),
                 m.bool("mic"), m.bool("cam"), m.bool("hand"))

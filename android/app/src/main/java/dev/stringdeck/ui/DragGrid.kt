@@ -55,7 +55,7 @@ data class Cell(val x: Int, val y: Int, val w: Int, val h: Int)
  * A tile with no room at its size shrinks (narrower first, then shorter) into the first gap it fits;
  * only a tile with no free cell at all gets null. The Windows designer packs with the same rule.
  */
-fun pack(sizes: List<Pair<Int, Int>>, cols: Int, rows: Int): List<Cell?> {
+fun pack(sizes: List<Pair<Int, Int>>, cols: Int, rows: Int, fill: Boolean = false): List<Cell?> {
     val used = Array(rows) { BooleanArray(cols) }
     fun fits(x: Int, y: Int, w: Int, h: Int) = (y until y + h).all { yy -> (x until x + w).none { xx -> used[yy][xx] } }
     return sizes.map { (w0, h0) ->
@@ -67,6 +67,12 @@ fun pack(sizes: List<Pair<Int, Int>>, cols: Int, rows: Int): List<Cell?> {
         }
         found?.let { c -> for (yy in c.y until c.y + c.h) for (xx in c.x until c.x + c.w) used[yy][xx] = true }
         found
+    }.map { c ->
+        // With [fill], a tile grows to the right over the cells nobody took.
+        if (c == null || !fill) return@map c
+        var w = c.w
+        while (c.x + w < cols && fits(c.x + w, c.y, 1, c.h)) { for (yy in c.y until c.y + c.h) used[yy][c.x + w] = true; w++ }
+        c.copy(w = w)
     }
 }
 
@@ -84,6 +90,7 @@ fun <T> DragGrid(
     cols: Int,
     rows: Int,
     editing: Boolean,
+    fill: Boolean = false,
     onStartEditing: () -> Unit,
     onCommit: (List<T>) -> Unit,
     modifier: Modifier = Modifier,
@@ -102,7 +109,7 @@ fun <T> DragGrid(
     var settle by remember { mutableStateOf<Pair<String, IntOffset>?>(null) }
     LaunchedEffect(items) { if (dragKey == null && sizingKey == null) local = items }
 
-    val cells = pack(local.map(sizeOf), cols, rows)
+    val cells = pack(local.map(sizeOf), cols, rows, fill)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val handle = with(density) { 40.dp.toPx() }
@@ -125,7 +132,7 @@ fun <T> DragGrid(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val list0 = local
-                    val cells0 = pack(list0.map(sizeOf), cols, rows)
+                    val cells0 = pack(list0.map(sizeOf), cols, rows, fill)
                     val edit0 = now.value.third
                     val idx = cells0.indexOfFirst { it != null && rectOf(it).contains(down.position) }
                     if (idx < 0 || fixed(list0[idx]) || (!edit0 && holds(list0[idx]))) return@awaitEachGesture
@@ -166,7 +173,7 @@ fun <T> DragGrid(
                             if (!c.pressed) break
                             val p = c.position
                             val cur = local
-                            val curCells = pack(cur.map(sizeOf), cols, rows)
+                            val curCells = pack(cur.map(sizeOf), cols, rows, fill)
                             val i = cur.indexOfFirst { keyOf(it) == k }
                             if (i < 0) break
                             if (sizing) {

@@ -28,6 +28,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import dev.stringdeck.data.DockViewModel
 import dev.stringdeck.ui.LocalDimmer
 import dev.stringdeck.ui.StringDeckApp
+import dev.stringdeck.ui.TabletSize
 import dev.stringdeck.ui.theme.StringDeckTheme
 
 class MainActivity : ComponentActivity() {
@@ -36,11 +37,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = dev.stringdeck.ui.Turn.load(this).mode
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         hideSystemBars()
         dimmer.onSaver = { on -> runCatching { if (on) wifiLock.release() else wifiLock.acquire() } }
-        setContent { StringDeckTheme { CompositionLocalProvider(LocalDimmer provides dimmer) { StringDeckApp(vm, dimmer) } } }
+        setContent { StringDeckTheme { CompositionLocalProvider(LocalDimmer provides dimmer) { TabletSize { StringDeckApp(vm, dimmer) } } } }
         if (savedInstanceState == null) handleShare(intent)
     }
 

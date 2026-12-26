@@ -66,6 +66,7 @@ fun ClipboardScreen(
     tell: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val narrow = isNarrow()
     var typed by rememberSaveable { mutableStateOf("") }
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { sendFiles(it) }
     val pickMedia = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { sendFiles(it) }
@@ -76,8 +77,8 @@ fun ClipboardScreen(
         return cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()?.takeIf { it.isNotBlank() }
     }
 
-    Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-        Column(Modifier.weight(0.44f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    Sides(0.48f, 0.52f, Modifier.padding(S.pad), S.gap, true, { place ->
+        Column(place, verticalArrangement = Arrangement.spacedBy(S.gap)) {
             Card(Modifier.fillMaxWidth(), padding = 16.dp) {
                 Text("From this phone", style = T.section, color = C.textHi)
                 Text("Send what you copied here to the PC's clipboard.", style = T.label, color = C.textMid)
@@ -98,7 +99,7 @@ fun ClipboardScreen(
                     }
                 }
             }
-            Card(Modifier.fillMaxWidth().weight(1f), padding = 16.dp) {
+            Card(if (narrow) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().weight(1f), padding = 16.dp) {
                 Text("Files", style = T.section, color = C.textHi)
                 Text("They land in Downloads\\String Deck on the PC. You can also share to String Deck from any app.",
                     style = T.label, color = C.textMid)
@@ -111,7 +112,7 @@ fun ClipboardScreen(
                     Spacer(Modifier.height(4.dp))
                     Text("${transfer.sent / 1_048_576} of ${(transfer.total / 1_048_576).coerceAtLeast(1)} MB", style = T.label, color = C.textMid)
                 } else {
-                    Spacer(Modifier.weight(1f))
+                    if (!narrow) Spacer(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionTile(Icons.Outlined.UploadFile, "Send files", { pickFiles.launch(arrayOf("*/*")) }, Modifier.weight(1f))
                         ActionTile(Icons.Outlined.PhotoLibrary, "Send photos", {
@@ -121,7 +122,8 @@ fun ClipboardScreen(
                 }
             }
         }
-        Card(Modifier.weight(0.56f).fillMaxHeight(), padding = 16.dp) {
+    }, { place ->
+        Card(place, padding = 16.dp) {
             Text("History", style = T.section, color = C.textHi)
             Text(if (Dock.config.behavior.clipToPhone) "Text copied on your PC and sent from this phone, newest first."
                  else "Sending the PC's clipboard to the phone is turned off in the String Deck app.", style = T.label, color = C.textMid)
@@ -140,7 +142,7 @@ fun ClipboardScreen(
                 }
             }
         }
-    }
+    })
 }
 
 @Composable
@@ -162,15 +164,5 @@ private fun ClipRow(c: Clip, copyToPhone: (String) -> Unit) {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(c.text.trim())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
         IconButton(Icons.Outlined.ContentCopy, "Copy on this phone") { copyToPhone(c.text) }
-    }
-}
-
-private fun ago(at: Long): String {
-    val s = System.currentTimeMillis() / 1000 - at
-    return when {
-        s < 60 -> "just now"
-        s < 3600 -> "${s / 60} min ago"
-        s < 86400 -> "${s / 3600} h ago"
-        else -> "${s / 86400} d ago"
     }
 }

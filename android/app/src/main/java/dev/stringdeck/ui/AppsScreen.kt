@@ -29,6 +29,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
@@ -218,6 +220,8 @@ fun AppsScreen(
     copyToPhone: (String) -> Unit,
     openClipboard: () -> Unit,
     deck: KeyDeck = KeyDeck(null, null, { _, _, _ -> }, {}),
+    /** The page that belongs to the app in front on the PC; it comes into view by itself. */
+    follow: String? = null,
 ) {
     var editing by remember { mutableStateOf<Int?>(null) }
     var arranging by rememberSaveable { mutableStateOf(false) }
@@ -225,6 +229,7 @@ fun AppsScreen(
     var making by remember { mutableStateOf<Int?>(null) }         // the key in the editor, or -1 for a new one
     var naming by remember { mutableStateOf<KeyPage?>(null) }     // the page being named; a blank id is a new one
     var layouts by remember { mutableStateOf(false) }
+    var packs by remember { mutableStateOf(false) }
     val pages = deck.pages ?: listOf(KeyPage("main", "Keys"))
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -232,14 +237,24 @@ fun AppsScreen(
     // A page you just made comes into view.
     var known by remember { mutableIntStateOf(pages.size) }
     LaunchedEffect(pages.size) { if (pages.size > known && known > 0 && arranging) pager.animateScrollToPage(pages.lastIndex); known = pages.size }
-    val cols = Dock.config.layout.appColumns
-    val showClip = "clipboard" in Dock.config.layout.pages && cols <= 6
+    // The page for the app in front comes into view, and the one you were on comes back after it.
+    var before by rememberSaveable { mutableStateOf<String?>(null) }
+    val busy = arranging || adding || making != null || naming != null || editing != null || layouts
+    LaunchedEffect(follow, busy) {
+        if (busy) return@LaunchedEffect
+        val to = pages.indexOfFirst { it.id == (follow ?: before) }
+        if (follow != null) { if (to >= 0 && to != pager.currentPage) { if (before == null) before = page.id; pager.animateScrollToPage(to) } }
+        else if (before != null) { before = null; if (to >= 0) pager.animateScrollToPage(to) }
+    }
+    val narrow = isNarrow()
+    val cols = if (narrow) 4 else Dock.config.layout.appColumns
+    val showClip = !narrow && "clipboard" in Dock.config.layout.pages && cols <= 6
 
     Box(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(S.pad), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
             if (pages.size > 1) Row(Modifier.fillMaxWidth().padding(bottom = S.gap).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pages.forEachIndexed { n, p -> Choice(p.name, n == pager.currentPage) { scope.launch { pager.animateScrollToPage(n) } } }
+                pages.forEachIndexed { n, p -> Choice(p.name, n == pager.currentPage, icon = if (p.app != null) Icons.Outlined.AutoAwesome else null) { scope.launch { pager.animateScrollToPage(n) } } }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
               HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !arranging && pages.size > 1, pageSpacing = S.gap, key = { pages.getOrNull(it)?.id ?: it }) { n ->
@@ -252,7 +267,7 @@ fun AppsScreen(
                     seen[base] = c
                     Slot("$base#$c", i, it)
                 } + Slot("+add", -1, null)
-                val rows = ceil(keys.size / cols.toFloat()).toInt().coerceAtLeast(3)
+                val rows = ceil(keys.size / cols.toFloat()).toInt().coerceAtLeast(if (narrow) 6 else 3)
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val keyH = (maxHeight - S.gap * (rows - 1)) / rows
                     DragGrid(
@@ -316,7 +331,9 @@ fun AppsScreen(
             }
         }
         if (adding) AddSheet(installed, icons, requestIcon, { loadInstalled(true) }, { a, args -> send(a, if (deck.pages == null) args else args + ("page" to page.id)) },
-            make = if (deck.pages == null) null else ({ adding = false; making = -1 }), arrange = { adding = false; arranging = true }, close = { adding = false })
+            make = if (deck.pages == null) null else ({ adding = false; making = -1 }), arrange = { adding = false; arranging = true },
+            pagesFor = if (deck.tools?.features?.contains("follow") == true) ({ adding = false; packs = true }) else null, close = { adding = false })
+        if (packs) PackSheet(deck, pages, { p -> packs = false; naming = p }) { packs = false }
         making?.let { i ->
             val item = items.getOrNull(i)
             KeyEditor(item, i.takeIf { it >= 0 }, item?.page ?: page.id, item?.icon?.let { icons[it] }, deck, installed, icons, requestIcon,
@@ -402,6 +419,7 @@ private fun AddSheet(
     send: Send,
     make: (() -> Unit)?,
     arrange: () -> Unit,
+    pagesFor: (() -> Unit)?,
     close: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -414,8 +432,8 @@ private fun AddSheet(
                 IconButton(Icons.Outlined.Close, "Close", close)
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier.weight(0.62f).fillMaxHeight()) {
+            Sides(0.55f, 0.45f, Modifier.weight(1f), 20.dp, false, { place ->
+                Column(place) {
                     SearchField(query, { query = it }, "Search the PC's apps")
                     Spacer(Modifier.height(8.dp))
                     when {
@@ -447,15 +465,20 @@ private fun AddSheet(
                         }
                     }
                 }
-                Column(Modifier.weight(0.38f).fillMaxHeight()) {
+            }, { place ->
+                Column(place) {
                     if (make != null) {
                         PrimaryButton("Make your own key", make, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(if (pagesFor != null) 8.dp else 12.dp))
+                    }
+                    if (pagesFor != null) {
+                        ActionTile(Icons.Outlined.AutoAwesome, "Pages for your apps", pagesFor, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(12.dp))
                     }
                     Text("Ready-made keys", style = T.section, color = C.textHi)
                     Text("Shortcuts the PC presses for you.", style = T.label, color = C.textMid)
                     Spacer(Modifier.height(8.dp))
-                    LazyVerticalGrid(GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    LazyVerticalGrid(GridCells.Adaptive(116.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
                         items(KEY_NAMES.entries.toList().size) { i ->
                             val (id, name) = KEY_NAMES.entries.toList()[i]
@@ -464,6 +487,49 @@ private fun AddSheet(
                         }
                     }
                 }
+            })
+        }
+    }
+}
+
+/** Pages of keys for one app: ready-made ones, or a page of your own that comes up with the app you choose. */
+@Composable
+private fun PackSheet(deck: KeyDeck, pages: List<KeyPage>, name: (KeyPage) -> Unit, close: () -> Unit) {
+    val m = deck.tools ?: return
+    var busy by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { deck.ask("packs", emptyMap()) { error = it } }
+    Sheet(close) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(error ?: "Pages for your apps", style = T.title, color = if (error != null) C.hot else C.textHi, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            IconButton(Icons.Outlined.Close, "Close", close)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("A page comes up by itself while you use its app on the PC, and goes away after. Every key can be changed.", style = T.text, color = C.textMid)
+            m.packs.forEach { p ->
+                val have = pages.any { it.name == p.name }
+                Line {
+                    Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                        Text(p.name, style = T.section, color = C.textHi)
+                        Text("${p.keys} shortcuts, for the app's standard keyboard settings", style = T.label, color = C.textMid)
+                    }
+                    if (have) Text("Added", style = T.text, color = C.textMid, modifier = Modifier.padding(end = 12.dp))
+                    else Choice(if (busy == p.id) "Adding…" else "Add", false, icon = Icons.Outlined.Add, enabled = busy == null) {
+                        busy = p.id
+                        deck.ask("pack_add", mapOf("id" to p.id)) { busy = null; error = it }
+                    }
+                }
+            }
+            Line(onClick = { name(KeyPage("", "")) }) {
+                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text("Another app", style = T.section, color = C.textHi)
+                    Text("An empty page you fill with your own keys", style = T.label, color = C.textMid)
+                }
+                Icon(Icons.Outlined.Add, null, tint = C.textMid, modifier = Modifier.padding(end = 12.dp).size(20.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Also leave Home for the app's page", style = T.text, color = C.textHi, modifier = Modifier.weight(1f))
+                OnOff(m.fromHome, "Also leave Home") { m.changeFromHome(it) }
             }
         }
     }

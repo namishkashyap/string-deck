@@ -144,7 +144,13 @@ fun HomeScreen(
     val layout = Dock.config.layout
     val editing = HomeEdit.editing
     val inTabs = layout.navStyle == "tabs"
-    val save: (List<Tile>) -> Unit = { tiles ->
+    // Upright, the same tiles fill half as many columns and twice as many rows.
+    val up = isUpright()
+    val cols = if (up) (layout.gridCols + 1) / 2 else layout.gridCols
+    val rows = if (up) layout.gridRows * 2 else layout.gridRows
+    val save: (List<Tile>) -> Unit = { changed ->
+        // A tile that only got narrower to fit upright keeps its width for sideways.
+        val tiles = if (!up) changed else changed.map { t -> layout.tiles.firstOrNull { it.id == t.id }?.takeIf { it.w > cols && t.w == cols }?.let { t.copy(w = it.w) } ?: t }
         Dock.config = Dock.config.copy(layout = Dock.config.layout.copy(tiles = tiles))
         send("set_tiles", mapOf("tiles" to JSONArray(tiles.map { JSONObject().put("id", it.id).put("w", it.w).put("h", it.h) })))
     }
@@ -153,8 +159,9 @@ fun HomeScreen(
             items = layout.tiles,
             keyOf = { it.id },
             sizeOf = { it.w to it.h },
-            cols = layout.gridCols,
-            rows = layout.gridRows,
+            cols = cols,
+            rows = rows,
+            fill = up,
             editing = editing,
             onStartEditing = { HomeEdit.editing = true },
             onCommit = save,
@@ -481,7 +488,7 @@ private fun readout(id: String, s: Stats, stale: Boolean, send: Send, open: (Str
             val g = s.gpu ?: return null
             val (c, w) = tempState(g.temp)
             val (v, u) = g.temp?.let { temp(it) } ?: ("—" to "")
-            Readout("GPU", v, u, g.load?.let { "${it.roundToInt()}% load" } ?: "", ((g.load ?: 0.0) / 100).toFloat(),
+            Readout("GPU", v, u, (if (s.fps != null) "${s.fps} fps" else g.load?.let { "${it.roundToInt()}% load" }) ?: "", ((g.load ?: 0.0) / 100).toFloat(),
                 if (stale) hi else c, if (c == C.textHi) C.accent2 else c, procs,
                 word = w.takeIf { it == "Warm" || it == "Hot" } ?: "", historyKey = if (g.load != null) "gpu_load" else "gpu_temp",
                 range = if (g.load != null) 0f..100f else null)
@@ -600,8 +607,17 @@ private fun StatsStrip(s: Stats?, stale: Boolean, send: Send, open: (String) -> 
             Box(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) { Text("Reading the PC…", style = T.text, color = C.textMid) }
             return@Card
         }
-        Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            items.forEach { r ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
+          // Too narrow for all six in a line with their names: two lines of three, or the main ones when it is low too.
+          val lines = when {
+              maxWidth >= 600.dp -> listOf(items)
+              maxHeight >= 68.dp -> items.chunked(3)
+              maxWidth >= 460.dp -> listOf(items)
+              else -> listOf(items.filter { it.lines.isEmpty() && !it.label.startsWith("Disk") }.take(3))
+          }
+          Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceEvenly) { lines.forEach { line ->
+           Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (lines.size > 1) 14.dp else 20.dp)) {
+            line.forEach { r ->
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (r.lines.isNotEmpty()) Column {
@@ -626,6 +642,8 @@ private fun StatsStrip(s: Stats?, stale: Boolean, send: Send, open: (String) -> 
                     if (r.fraction != null) { Spacer(Modifier.height(4.dp)); Meter(r.fraction, color = r.barColor) }
                 }
             }
+           }
+          } }
         }
     }
 }

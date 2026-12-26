@@ -60,9 +60,9 @@ fun UpdateChip(u: Updater, onClick: () -> Unit) {
             .clickable(role = Role.Button, onClickLabel = "See the update", onClick = onClick).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = C.textHi, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(if (s.phase == UpdatePhase.Downloading) "${(s.progress * 100).toInt()}%" else "Update", style = T.text, color = C.textHi, maxLines = 1)
+        Icon(Icons.Outlined.SystemUpdate, contentDescription = "Update", tint = C.textHi, modifier = Modifier.size(18.dp))
+        if (!isNarrow()) Spacer(Modifier.width(8.dp))
+        if (!isNarrow()) Text(if (s.phase == UpdatePhase.Downloading) "${(s.progress * 100).toInt()}%" else "Update", style = T.text, color = C.textHi, maxLines = 1)
     }
 }
 
@@ -136,8 +136,8 @@ fun UpdateScreen(u: Updater) {
     val s by u.ui.collectAsStateWithLifecycle()
     val auto by u.auto.collectAsStateWithLifecycle()
     val beta by u.beta.collectAsStateWithLifecycle()
-    Row(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.weight(1f)) {
+    Sides(1f, 1.6f, Modifier.padding(horizontal = if (isNarrow()) 12.dp else 24.dp, vertical = 12.dp), 12.dp, false, { place ->
+        Card(place) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                 Text("String Deck ${Updater.spoken(u.version)}", style = T.title, color = C.textHi)
                 Spacer(Modifier.height(12.dp))
@@ -157,7 +157,8 @@ fun UpdateScreen(u: Updater) {
                 Text("Updates come from the project's GitHub page. Nothing about you or your PC is sent.", style = T.label, color = C.textLow)
             }
         }
-        Card(Modifier.weight(1.6f)) {
+    }, { place ->
+        Card(place) {
             val r = s.release
             if (r == null) {
                 SectionTitle("Updates")
@@ -179,5 +180,5 @@ fun UpdateScreen(u: Updater) {
                 UpdateActions(u, s, null)
             }
         }
-    }
+    })
 }

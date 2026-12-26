@@ -64,9 +64,9 @@ fun ConnectScreen(
     val failed = conn as? Conn.Failed
     val focus = LocalFocusManager.current
 
-    Row(Modifier.fillMaxSize().imePadding().padding(horizontal = 32.dp, vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+    Sides(0.9f, 1f, Modifier.imePadding().padding(horizontal = if (isNarrow()) 20.dp else 32.dp, vertical = 24.dp), 48.dp, true, { place ->
         // ---- left: what to do ----
-        Column(Modifier.weight(0.9f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+        Column(place.verticalScroll(rememberScrollState())) {
             Text("Connect to your PC", style = T.title, color = C.textHi)
             Spacer(Modifier.height(16.dp))
             Step(1, "On the PC, open String Deck.")
@@ -106,8 +106,9 @@ fun ConnectScreen(
             }
         }
 
+    }, { place ->
         // ---- right: the form ----
-        Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
+        Column(place.verticalScroll(rememberScrollState())) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field("PC address", host, { host = it }, Modifier.weight(1f), KeyboardType.Uri, placeholder = "192.168.1.20")
                 Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(96.dp), KeyboardType.Number)
@@ -137,7 +138,7 @@ fun ConnectScreen(
             Text("USB needs “adb reverse tcp:8765 tcp:8765” run once on the PC.", style = T.label, color = C.textLow,
                 modifier = Modifier.padding(top = 8.dp))
         }
-    }
+    })
 }
 
 @Composable

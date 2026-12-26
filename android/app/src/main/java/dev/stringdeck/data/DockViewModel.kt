@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,6 +110,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     /** The page under Home: its wallpaper and look, kept on the phone. */
     val ambient = Ambient(app).also { a -> viewModelScope.launch(Dispatchers.IO) { a.load() } }
     val updater = Updater(app, viewModelScope)
+    /** Mixer, history, alerts, notifications, rules, sounds, files from the PC and pages that follow the app in front. */
+    val more = More(app)
     val focus = Focus(app).also { f -> viewModelScope.launch(Dispatchers.IO) { f.load() } }
 
     /** Focus's log as a CSV in the PC's Downloads. */
@@ -118,6 +121,24 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             val file = java.io.File(app.cacheDir, "string-deck-hours-${java.time.LocalDate.now()}.csv")
             runCatching { file.writeText(focus.csv()) }.onFailure { say("Couldn't write the log", false); return@launch }
             sendFiles(listOf(Uri.fromFile(file)))
+        }
+    }
+
+    /** The invoice as a PDF in this phone's Downloads, and on the PC when it is there. [done] gets what went wrong, or null. */
+    fun makeInvoice(b: Bill, done: (String?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val name = ("Invoice ${b.number} ${b.to}").replace(Regex("[^\\p{L}\\p{N} ._-]"), "-").take(80) + ".pdf"
+            var file: Incoming? = null
+            val r = runCatching {
+                val f = Incoming(getApplication(), name).also { file = it }
+                b.writePdf(f.out)
+                f.done()
+                f.uri
+            }.onFailure { runCatching { file?.drop() } }
+            withContext(Dispatchers.Main) {
+                done(r.exceptionOrNull()?.let { "Couldn't make the PDF: ${it.message}" })
+                r.getOrNull()?.let { uri -> if (conn.value is Conn.Live) sendFiles(listOf(uri)) else say("Saved $name in Downloads", true) }
+            }
         }
     }
 
@@ -147,7 +168,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
     private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
     private val quiet = setOf("assistant", "media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
-        "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles", "stream_watch")
+        "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles", "stream_watch",
+        "mixer_watch", "history", "sounds", "files", "file_piece", "front_apps", "packs", "notes_dismiss")
 
     /** The stream as OBS reports it, and a small picture of each scene. Both arrive only while [watchStream] is on. */
     val stream = MutableStateFlow(StreamState())
@@ -245,6 +267,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun dropped() {
         clearMedia()
+        more.left()
         if (!wantConnected) return
         val pc = lastWelcome
         if (pc == null) {
@@ -269,6 +292,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 lastWelcome = pc
                 attempt = 0
                 conn.value = Conn.Live(pc)
+                more.features = j.optJSONArray("features")?.let { a -> List(a.length()) { a.optString(it) }.toSet() } ?: emptySet()
                 rememberPc(SavedPc(pc.name, savedHost, savedPort, savedCode, pc.mac))
                 if (watching) send("stream_watch", mapOf("on" to true))
             }
@@ -281,6 +305,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             "stats" -> {
                 val s = parseStats(j)
                 stats.value = s
+                s.idle?.let { focus.fromPc(more.front?.name, it, s.micApps.isNotEmpty() || s.meeting != null) }
                 val sample = buildMap {
                     s.cpuTemp?.let { put("cpu_temp", it.toFloat()) }
                     put("cpu_load", s.cpuLoad.toFloat())
@@ -378,6 +403,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 if (speakReplies.value && ui.open) viewModelScope.launch(Dispatchers.Main) { voice.speak(ui.say) }
             }
             "result" -> onResult(j)
+            else -> more.handle(j, ::requestIcon)
         }
     }
 
@@ -472,6 +498,49 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         whenLive { viewModelScope.launch(Dispatchers.IO) { uploadAll(uris) } }
     }
 
+    /** Sounds picked on this phone, into the PC's soundboard folder. */
+    fun sendSounds(uris: List<Uri>) {
+        if (uris.isNotEmpty()) whenLive { viewModelScope.launch(Dispatchers.IO) { uploadAll(uris, sounds = true) } }
+    }
+
+    /** Save a file the PC offers in this phone's Downloads, a piece at a time. */
+    fun fetchFile(f: PcFile) {
+        if (more.fetching[f.id]?.let { it.error == null && it.uri == null } == true) return
+        val note = { x: Fetch -> more.fetching = more.fetching + (f.id to x) }
+        note(Fetch(0, f.size))
+        viewModelScope.launch(Dispatchers.IO) {
+            pieces.withLock {
+                var file: Incoming? = null
+                runCatching {
+                    val into = Incoming(getApplication(), f.name).also { file = it }
+                    var got = 0L
+                    while (got < f.size) {
+                        val came = CompletableDeferred<JSONObject>()
+                        more.piece = { if (it.optString("id") == f.id && it.optLong("offset") == got) came.complete(it) }
+                        val r = request("file_piece", mapOf("id" to f.id, "offset" to got)) ?: error("The connection dropped")
+                        if (!r.optBoolean("ok")) error(r.optString("message"))
+                        val p = withTimeoutOrNull(5000) { came.await() } ?: error("The PC didn't answer")
+                        if (p.optLong("size") != f.size) error("The file changed on the PC meanwhile")
+                        val data = pieceOf(p)
+                        if (data.isEmpty()) error("The file ended early")
+                        into.out.write(data)
+                        got += data.size
+                        note(Fetch(got, f.size))
+                    }
+                    into.done()
+                    note(Fetch(got, f.size, uri = into.uri))
+                    say("Saved ${f.name} in Downloads", true)
+                }.onFailure { e ->
+                    runCatching { file?.drop() }
+                    note(Fetch(0, f.size, error = e.message ?: "That didn't work"))
+                    say("${f.name}: ${e.message}", false)
+                }
+                more.piece = null
+            }
+        }
+    }
+    private val pieces = kotlinx.coroutines.sync.Mutex()
+
     /** Run now if connected, or as soon as the connection comes up (within a minute). */
     private fun whenLive(block: () -> Unit) {
         if (conn.value is Conn.Live) return block()
@@ -482,7 +551,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun uploadAll(uris: List<Uri>) {
+    private suspend fun uploadAll(uris: List<Uri>, sounds: Boolean = false) {
         val cr = getApplication<Application>().contentResolver
         var last: String? = null
         uris.forEachIndexed { i, uri ->
@@ -501,7 +570,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             transfer.value = Transfer(name, 0, size, i, uris.size)
             val ready = CompletableDeferred<JSONObject>()
             fileReady = ready
-            val begin = request("file_begin", mapOf("name" to name, "size" to size))
+            val begin = request("file_begin", mapOf("name" to name, "size" to size) + if (sounds) mapOf("to" to "sounds") else emptyMap())
             if (begin == null || !begin.optBoolean("ok")) {
                 transfer.value = null
                 say(begin?.optString("message") ?: "Your PC didn't answer", false)
@@ -533,6 +602,7 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
             if (end?.optBoolean("ok") != true) { transfer.value = null; say(last ?: "Sending $name failed", false); return }
         }
         transfer.value = null
+        if (sounds) return say(if (uris.size > 1) "Added ${uris.size} sounds" else last ?: "Added", true)
         val text = if (uris.size > 1) "Sent ${uris.size} files to Downloads\\String Deck" else last ?: "Sent"
         say(text, true, undoAction = "show_last_file", undoLabel = "Show on PC")
     }
@@ -566,6 +636,8 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
         if (pc.host == savedHost && conn.value is Conn.Live) return
         launcher.value = emptyList()
         clips.value = emptyList()
+        more.left()
+        more.fetching = emptyMap()
         connect(pc.host, pc.port, pc.code)
     }
 

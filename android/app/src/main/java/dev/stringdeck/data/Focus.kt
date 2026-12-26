@@ -25,8 +25,15 @@ import java.util.Locale
 /** A client or job you track time for, with what an hour of it is worth. */
 data class Project(val id: String, val name: String, val rate: Double)
 
-/** One stretch of tracked work. Times are epoch milliseconds; ms is the time actually worked (pauses left out). */
-data class Session(val id: Long, val project: String, val name: String, val start: Long, val end: Long, val ms: Long, val rate: Double)
+/**
+ * One stretch of tracked work. Times are epoch milliseconds; ms is the time actually worked (pauses left out).
+ * [apps] is how long each program was in front on the PC meanwhile, [bill] the invoice it is on.
+ */
+data class Session(val id: Long, val project: String, val name: String, val start: Long, val end: Long, val ms: Long, val rate: Double,
+                   val note: String = "", val apps: Map<String, Long> = emptyMap(), val bill: String? = null)
+
+/** You left the PC while the clock ran: from when until when. [session] is set when the block ended meanwhile. */
+data class Away(val from: Long, val to: Long, val session: Long? = null)
 
 /**
  * Focus: a work timer for freelance hours. Count up while you work, or set a focus block (25, 50 or 90 minutes).
@@ -63,6 +70,75 @@ class Focus(context: Context) {
     /** A short break after a block: when it ends (epoch ms), or 0. Not logged. */
     var breakUntil by mutableLongStateOf(0L); private set
 
+    // Blocks and breaks to your own lengths.
+    var lengths by mutableStateOf(prefs.getString("lengths", null)?.split(",")?.mapNotNull { it.toIntOrNull() } ?: listOf(25, 50, 90)); private set
+    var shortBreak by mutableIntStateOf(prefs.getInt("shortBreak", 5)); private set
+    var longBreak by mutableIntStateOf(prefs.getInt("longBreak", 15)); private set
+    /** The long break comes after this many blocks in a row; 0 = never. */
+    var longAfter by mutableIntStateOf(prefs.getInt("longAfter", 4)); private set
+    /** Minutes to work in a day; 0 = no goal. */
+    var goalMin by mutableIntStateOf(prefs.getInt("goal", 0)); private set
+    /** Minutes without mouse and keyboard before the phone asks about them; 0 = never. */
+    var awayMin by mutableIntStateOf(prefs.getInt("away", 5)); private set
+    private var blocksDone by mutableIntStateOf(prefs.getInt("blocksDone", 0))
+    var breakMs by mutableLongStateOf(5 * 60_000L); private set
+
+    /** The break this block has earned, in minutes. */
+    val nextBreak: Int get() = if (longAfter > 0 && blocksDone > 0 && blocksDone % longAfter == 0) longBreak else shortBreak
+    val blockOfRound: Int get() = if (longAfter > 0) blocksDone % longAfter + 1 else 0
+
+    fun changePlan(lengths: List<Int> = this.lengths, short: Int = shortBreak, long: Int = longBreak, after: Int = longAfter, goal: Int = goalMin, away: Int = awayMin) {
+        this.lengths = lengths.filter { it in 1..600 }.distinct().sorted().take(6)
+        shortBreak = short; longBreak = long; longAfter = after; goalMin = goal; awayMin = away
+        if (blockMin != 0 && blockMin !in this.lengths) chooseBlock(0)
+        prefs.edit().putString("lengths", this.lengths.joinToString(",")).putInt("shortBreak", short).putInt("longBreak", long)
+            .putInt("longAfter", after).putInt("goal", goal).putInt("away", away).apply()
+    }
+
+    // What the PC says while the clock runs: the program in front, and how long nobody touched it.
+    private var apps: Map<String, Long> = loadApps(prefs.getString("apps", null))
+    private var sawPc = 0L
+    private var leftAt = 0L
+    private var leftSession: Long? = null
+    /** Time away that the person hasn't said keep or remove about yet. */
+    var away by mutableStateOf<Away?>(null)
+
+    /** Called with every reading from the PC. [idle] is seconds without mouse or keyboard, [busy] true in a call (then sitting still is work). */
+    fun fromPc(front: String?, idle: Int, busy: Boolean, now: Long = System.currentTimeMillis()) {
+        val step = (now - sawPc).coerceIn(0, 5000)
+        sawPc = now
+        val counting = running && !paused
+        if (counting && !front.isNullOrBlank() && idle < 120) {
+            val before = (apps.values.sum()) / 60_000
+            apps = apps + (front to (apps[front] ?: 0L) + step)
+            if (apps.values.sum() / 60_000 != before) prefs.edit().putString("apps", JSONObject(apps).toString()).apply()
+        }
+        if (leftAt == 0L) {
+            if (counting && awayMin > 0 && !busy && idle >= awayMin * 60) leftAt = maxOf(now - idle * 1000L, sessionStart)
+        } else {
+            // The block may run out while you are gone; the time then belongs to what it logged.
+            if (!running) leftSession = leftSession ?: finished?.id
+            val gone = !running && leftSession == null
+            if (gone || paused) { leftAt = 0L; leftSession = null }
+            else if (idle < 20) { away = Away(leftAt, now - idle * 1000L, leftSession); leftAt = 0L; leftSession = null }
+        }
+    }
+
+    /** Take the time away off the clock, or off the entry it ended up in. */
+    fun removeAway() {
+        val a = away ?: return
+        away = null
+        if (a.session != null) {
+            sessions.firstOrNull { it.id == a.session }?.let { s ->
+                val left = s.ms - (minOf(a.to, s.end) - a.from).coerceAtLeast(0L)
+                if (left < 60_000L) { deleteSession(s.id); finished = null } else { saveEntry(s.copy(ms = left)); finished = finished?.copy(ms = left) }
+            }
+        } else if (running) {
+            banked -= (a.to - a.from).coerceIn(0L, elapsed())
+            saveTimer()
+        }
+    }
+
     val project: Project? get() = projects.firstOrNull { it.id == projectId }
 
     fun load() {
@@ -71,7 +147,7 @@ class Focus(context: Context) {
             (0 until a.length()).map { i ->
                 val o = a.getJSONObject(i)
                 Session(o.getLong("id"), o.getString("project"), o.getString("name"), o.getLong("start"), o.getLong("end"),
-                    o.getLong("ms"), o.optDouble("rate", 0.0))
+                    o.getLong("ms"), o.optDouble("rate", 0.0), o.optString("note"), loadApps(o.optString("apps")), o.optString("bill").ifEmpty { null })
             }
         }.getOrDefault(emptyList())
         sessions = list.sortedByDescending { it.end }
@@ -87,6 +163,8 @@ class Focus(context: Context) {
         finished = null
         breakUntil = 0L
         running = true; paused = false; startedAt = now; banked = 0L; sessionStart = now
+        apps = emptyMap(); away = null; leftAt = 0L
+        if (now - prefs.getLong("lastBlock", 0L) > 2 * 3_600_000L) countBlocks(0)   // a new round after a longer gap
         saveTimer()
     }
 
@@ -123,12 +201,15 @@ class Focus(context: Context) {
             // If the app was closed past the end, the block still ends where it should have.
             val end = if (paused) now else minOf(now, startedAt + (target - banked))
             finished = log(target, end)
+            countBlocks(blocksDone + 1)
+            prefs.edit().putLong("lastBlock", end).apply()
             reset()
             alert()
         }
     }
 
-    fun takeBreak(minutes: Int) { finished = null; breakUntil = System.currentTimeMillis() + minutes * 60_000L }
+    fun takeBreak(minutes: Int = nextBreak) { finished = null; breakMs = minutes * 60_000L; breakUntil = System.currentTimeMillis() + breakMs }
+    private fun countBlocks(n: Int) { blocksDone = n; prefs.edit().putInt("blocksDone", n).apply() }
     fun endBreak() { breakUntil = 0L }
 
     fun chooseProject(id: String) { projectId = id; prefs.edit().putString("project", id).apply() }
@@ -154,6 +235,23 @@ class Focus(context: Context) {
         if (projectId == id) chooseProject(projects.firstOrNull()?.id ?: "")
         saveProjects()
     }
+
+    /** A new entry made by hand (id 0), or a changed one. */
+    fun saveEntry(s: Session) {
+        val new = if (s.id != 0L) s else s.copy(id = generateSequence(System.currentTimeMillis()) { it + 1 }.first { id -> sessions.none { it.id == id } })
+        sessions = (sessions.filter { it.id != new.id } + new).sortedByDescending { it.end }
+        saveLog()
+    }
+
+    /** Puts entries on an invoice, or takes them off with null. */
+    fun bill(ids: Set<Long>, number: String?) { sessions = sessions.map { if (it.id in ids) it.copy(bill = number) else it }; saveLog() }
+
+    // What an invoice says about you, kept for the next one.
+    var bizName by mutableStateOf(prefs.getString("bizName", "") ?: ""); private set
+    var bizInfo by mutableStateOf(prefs.getString("bizInfo", "") ?: ""); private set
+    var billNo by mutableIntStateOf(prefs.getInt("billNo", 1)); private set
+    fun changeBiz(name: String, info: String) { bizName = name; bizInfo = info; prefs.edit().putString("bizName", name).putString("bizInfo", info).apply() }
+    fun nextBill() { billNo += 1; prefs.edit().putInt("billNo", billNo).apply() }
 
     fun deleteSession(id: Long) { sessions = sessions.filter { it.id != id }; saveLog() }
     fun restoreSession(s: Session) { sessions = (sessions + s).sortedByDescending { it.end }; saveLog() }
@@ -184,16 +282,19 @@ class Focus(context: Context) {
     /** The log as CSV, for an invoice or a spreadsheet. */
     fun csv(): String = buildString {
         val t = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
-        appendLine("Project,Date,Start,End,Hours,Rate,Amount")
+        appendLine("Project,Date,Start,End,Hours,Rate,Amount,Note,Invoice,Apps")
         sessions.sortedBy { it.start }.forEach { s ->
             val start = Instant.ofEpochMilli(s.start).atZone(zone)
             val end = Instant.ofEpochMilli(s.end).atZone(zone)
             val h = s.ms / 3_600_000.0
-            appendLine(listOf("\"${s.name.replace("\"", "\"\"")}\"", start.toLocalDate(), t.format(start).substring(11),
+            appendLine(listOf(quoted(s.name), start.toLocalDate(), t.format(start).substring(11),
                 t.format(end).substring(11), "%.2f".format(Locale.US, h), "%.2f".format(Locale.US, s.rate),
-                "%.2f".format(Locale.US, h * s.rate)).joinToString(","))
+                "%.2f".format(Locale.US, h * s.rate), quoted(s.note), quoted(s.bill ?: ""),
+                quoted(s.apps.entries.sortedByDescending { it.value }.joinToString("; ") { "${it.key} ${it.value / 60_000} min" })).joinToString(","))
         }
     }
+
+    private fun quoted(s: String) = "\"" + s.replace("\"", "\"\"").replace("\n", " ") + "\""
 
     // Do Not Disturb ------------------------------------------------------------------------------------------------
 
@@ -221,14 +322,16 @@ class Focus(context: Context) {
 
     private fun log(ms: Long, end: Long): Session {
         val p = project
-        val s = Session(end, p?.id ?: "", p?.name ?: "No project", sessionStart.takeIf { it > 0 } ?: (end - ms), end, ms, p?.rate ?: 0.0)
+        val s = Session(end, p?.id ?: "", p?.name ?: "No project", sessionStart.takeIf { it > 0 } ?: (end - ms), end, ms, p?.rate ?: 0.0,
+            apps = apps.filter { it.value >= 60_000L })
         sessions = listOf(s) + sessions
         saveLog()
         return s
     }
 
     private fun reset() {
-        running = false; paused = false; startedAt = 0L; banked = 0L; sessionStart = 0L
+        running = false; paused = false; startedAt = 0L; banked = 0L; sessionStart = 0L; apps = emptyMap()
+        prefs.edit().remove("apps").apply()
         saveTimer()
     }
 
@@ -243,6 +346,9 @@ class Focus(context: Context) {
 
     private fun saveTimer() = prefs.edit().putBoolean("running", running).putBoolean("paused", paused)
         .putLong("startedAt", startedAt).putLong("banked", banked).putLong("sessionStart", sessionStart).apply()
+
+    private fun loadApps(s: String?): Map<String, Long> = if (s.isNullOrBlank()) emptyMap() else
+        runCatching { JSONObject(s).let { o -> o.keys().asSequence().associateWith { k -> o.getLong(k) } } }.getOrDefault(emptyMap())
 
     private fun loadProjects(): List<Project> = runCatching {
         val a = JSONArray(prefs.getString("projects", "[]"))
@@ -259,7 +365,11 @@ class Focus(context: Context) {
         val a = JSONArray()
         sessions.forEach {
             a.put(JSONObject().put("id", it.id).put("project", it.project).put("name", it.name).put("start", it.start)
-                .put("end", it.end).put("ms", it.ms).put("rate", it.rate))
+                .put("end", it.end).put("ms", it.ms).put("rate", it.rate).apply {
+                    if (it.note.isNotEmpty()) put("note", it.note)
+                    if (it.apps.isNotEmpty()) put("apps", JSONObject(it.apps).toString())
+                    it.bill?.let { b -> put("bill", b) }
+                })
         }
         runCatching { logFile.writeText(a.toString()) }
     }

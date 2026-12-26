@@ -3,7 +3,7 @@ package dev.stringdeck.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One thing the PC does for a key. do: keys | text | open | wait | action (the agent's keys.py has the same list). */
+/** One thing the PC does for a key. do: keys | text | open | wait | sound (its file is [text]) | action (the agent's keys.py has the same list). */
 data class Step(
     val kind: String, val keys: List<String> = emptyList(), val text: String = "", val app: String? = null, val run: String? = null,
     val name: String = "", val ms: Int = 0, val action: String = "",
@@ -15,6 +15,10 @@ data class Step(
             "open" -> { if (app != null) put("app", app) else put("run", run ?: ""); if (name.isNotBlank()) put("name", name) }
             "wait" -> put("ms", ms)
             "action" -> put("action", action)
+            "sound" -> put("file", text)
+            "home" -> put("id", app).put("name", name)
+            "web" -> put("url", run).put("method", if (action == "POST") "POST" else "GET").put("body", text)
+            "plugin" -> put("file", app).put("action", action)
         }
     }
 
@@ -24,6 +28,10 @@ data class Step(
         "text" -> "Type “${text.trim().replace("\n", " ↵ ")}”"
         "open" -> "Open ${name.ifBlank { run ?: "an app" }}"
         "wait" -> "Wait ${waitName(ms)}"
+        "sound" -> "Play ${text.substringBeforeLast('.')}"
+        "home" -> "Smart home: $name"
+        "web" -> "Call ${run?.substringAfter("://")?.substringBefore('?')}"
+        "plugin" -> action
         else -> ACTION_NAMES[action] ?: KEY_NAMES[action] ?: action
     }
 }
@@ -43,7 +51,8 @@ data class OwnKey(
     private fun array(s: List<Step>) = JSONArray(s.map { it.json() })
 }
 
-data class KeyPage(val id: String, val name: String)
+/** A page of keys. [app] is the program it is for (its file name): the page comes up when that app is in front. */
+data class KeyPage(val id: String, val name: String, val app: String? = null, val appName: String? = null)
 
 /** A layout file on the PC, with everything its keys can open or type, to look at before using it. */
 data class KeyLayout(val file: String, val name: String, val at: Long, val keys: Int, val pages: List<String>, val opens: List<String>, val types: List<String>)
@@ -53,8 +62,13 @@ private fun JSONArray?.texts(): List<String> = if (this == null) emptyList() els
 
 fun parseSteps(a: JSONArray?): List<Step> = if (a == null) emptyList() else List(a.length()) { i ->
     val o = a.getJSONObject(i)
-    Step(o.optString("do"), o.optJSONArray("keys").texts(), if (o.isNull("text")) "" else o.optString("text"), o.str("app"), o.str("run"),
+    when (val kind = o.optString("do")) {
+        "home" -> Step(kind, app = o.str("id"), name = o.str("name") ?: "")
+        "web" -> Step(kind, run = o.str("url"), action = o.str("method") ?: "GET", text = o.str("body") ?: "")
+        "plugin" -> Step(kind, app = o.str("file"), action = o.str("action") ?: "")
+        else -> Step(kind, o.optJSONArray("keys").texts(), o.str("file") ?: if (o.isNull("text")) "" else o.optString("text"), o.str("app"), o.str("run"),
         o.str("name") ?: "", o.optInt("ms"), o.str("action") ?: "")
+    }
 }
 
 fun parseLauncherItem(o: JSONObject): LauncherItem {
@@ -68,7 +82,7 @@ fun parseLauncherItem(o: JSONObject): LauncherItem {
 }
 
 /** The key pages, or null from a PC whose String Deck is older than own keys. */
-fun parseKeyPages(a: JSONArray?): List<KeyPage>? = a?.let { List(it.length()) { i -> it.getJSONObject(i).let { p -> KeyPage(p.optString("id"), p.optString("name")) } } }
+fun parseKeyPages(a: JSONArray?): List<KeyPage>? = a?.let { List(it.length()) { i -> it.getJSONObject(i).let { p -> KeyPage(p.optString("id"), p.optString("name"), p.str("app"), p.str("app_name")) } } }
 
 fun parseLayouts(a: JSONArray?): List<KeyLayout> = if (a == null) emptyList() else List(a.length()) {
     val o = a.getJSONObject(it)

@@ -139,7 +139,7 @@ fun PowerSaverScreen(d: Dimmer) {
             }
             Spacer(Modifier.height(16.dp))
             Text("Wake up", style = T.label, color = C.textMid)
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Choice("On a tap or when picked up", d.wakeOnMove) { d.changeWakeOnMove(true) }
                 Choice("Only on a tap", !d.wakeOnMove) { d.changeWakeOnMove(false) }
             }

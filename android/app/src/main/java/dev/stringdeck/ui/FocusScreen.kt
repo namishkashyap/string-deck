@@ -1,5 +1,7 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.foundation.BorderStroke
 import dev.stringdeck.ui.theme.Dock
@@ -125,16 +127,29 @@ private fun rememberTick(): Long {
 
 /** The Focus page: the timer on the left, your hours and earnings on the right. */
 @Composable
-fun FocusScreen(f: Focus, sendLog: () -> Unit) {
+fun FocusScreen(f: Focus, sendLog: () -> Unit, invoice: (dev.stringdeck.data.Bill, (String?) -> Unit) -> Unit = { _, _ -> }) {
     val now = rememberTick()
     var editing by remember { mutableStateOf<Project?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var entry by remember { mutableStateOf<Session?>(null) }
+    var newEntry by remember { mutableStateOf(false) }
+    var plan by remember { mutableStateOf(false) }
+    var bill by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
+      val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+      val hours: @Composable (Modifier) -> Unit = { m -> HoursCard(f, m, sendLog, { newEntry = true }, { entry = it }, { bill = true }) }
+      if (narrow) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          TimerCard(f, now, Modifier.fillMaxWidth().height(380.dp), edit = { editing = it }, add = { adding = true }, plan = { plan = true })
+          hours(Modifier.fillMaxWidth())
+      } else
         Row(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            TimerCard(f, now, Modifier.weight(1.3f).fillMaxHeight(), edit = { editing = it }, add = { adding = true })
-            HoursCard(f, Modifier.weight(1f).fillMaxHeight(), sendLog)
+            TimerCard(f, now, Modifier.weight(1.3f).fillMaxHeight(), edit = { editing = it }, add = { adding = true }, plan = { plan = true })
+            hours(Modifier.weight(1f).fillMaxHeight())
         }
+        if (newEntry || entry != null) EntrySheet(f, entry) { newEntry = false; entry = null }
+        if (plan) PlanSheet(f) { plan = false }
+        if (bill) InvoiceSheet(f, invoice) { bill = false }
         if (editing != null || adding) {
             // Above the keyboard: in landscape it covers most of the phone, so the form moves up and scrolls.
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
@@ -160,7 +175,7 @@ private class TimerState(f: Focus, now: Long) {
         else -> 0L
     }
     val progress = when {
-        onBreak -> 1f - (f.breakUntil - now) / (5 * 60_000f)
+        onBreak -> 1f - (f.breakUntil - now) / f.breakMs.toFloat()
         block > 0 -> (elapsed / block.toFloat()).coerceIn(0f, 1f)
         else -> (elapsed % 3_600_000L) / 3_600_000f
     }
@@ -177,7 +192,7 @@ private val clock = DateTimeFormatter.ofLocalizedTime(java.time.format.FormatSty
 private fun at(ms: Long): String = clock.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
 @Composable
-private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -> Unit, add: () -> Unit) {
+private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -> Unit, add: () -> Unit, plan: () -> Unit) {
     val t = TimerState(f, now)
     val accent = when { t.onBreak || f.finished != null -> C.accent2; f.paused -> C.warm; else -> C.accent }
     Card(modifier, padding = 20.dp) {
@@ -212,14 +227,14 @@ private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -
                 f.paused -> "Paused. The block waits for you."
                 f.running && t.block > 0 -> "${f.blockMin} min block · ends at ${at(now + t.shown)}"
                 f.running -> "Counting up since ${at(now - t.elapsed)}"
-                t.block > 0 -> "A ${f.blockMin} minute block, then a 5 minute break"
+                t.block > 0 -> "${f.blockMin} minutes, then a break" + if (f.longAfter > 0) " · block ${f.blockOfRound} of ${f.longAfter}" else ""
                 else -> "Counts up until you stop"
             },
             style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp, bottom = 14.dp),
         )
         when {
             f.finished != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PrimaryButton("Take 5", { f.takeBreak(5) }, Modifier.width(120.dp))
+                PrimaryButton("Take ${f.nextBreak}", { f.takeBreak() }, Modifier.width(120.dp))
                 Pill("Another block", false, icon = Icons.Outlined.Replay) { f.start() }
                 Pill("Done", false) { f.finished = null }
             }
@@ -233,7 +248,7 @@ private fun TimerCard(f: Focus, now: Long, modifier: Modifier, edit: (Project) -
                 RoundAction(Icons.Outlined.Stop, "Stop and log it") { f.stop() }
                 RoundAction(Icons.Outlined.Fullscreen, "Focus screen") { f.fullScreen = true }
             }
-            else -> Setup(f, edit, add)
+            else -> Setup(f, edit, add, plan)
         }
     }
 }
@@ -283,7 +298,7 @@ private fun SilenceSwitch(f: Focus) {
 
 /** Before a block: which project, how long, and Start. The chosen project shows a pencil: tap it again to edit. */
 @Composable
-private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
+private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit, plan: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -298,9 +313,10 @@ private fun Setup(f: Focus, edit: (Project) -> Unit, add: () -> Unit) {
             val narrow = maxWidth < 420.dp
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(0 to "Count up", 25 to "25", 50 to "50", 90 to "90").forEach { (m, label) ->
+                    (listOf(0 to "Count up") + f.lengths.map { it to "$it" }).forEach { (m, label) ->
                         Pill(label, f.blockMin == m, pad = if (narrow) 11.dp else 14.dp) { f.chooseBlock(m) }
                     }
+                    Pill("Change", false, icon = Icons.Outlined.Tune, pad = if (narrow) 11.dp else 14.dp, onClick = plan)
                 }
                 PrimaryButton("Start", { f.start() }, Modifier.width(if (narrow) 84.dp else 112.dp))
                 RoundAction(Icons.Outlined.Fullscreen, "Start on the focus screen") { f.start(); f.fullScreen = true }
@@ -326,13 +342,16 @@ private fun HoursValue(ms: Long, style: androidx.compose.ui.text.TextStyle, colo
 
 /** Today, the week as LED columns, hours and money per project, and the latest entries. */
 @Composable
-private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
+private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit, add: () -> Unit, change: (Session) -> Unit, bill: () -> Unit) {
     val today = f.today()
     val week = f.lastWeek()
     var removed by remember { mutableStateOf<Session?>(null) }
+    var all by remember { mutableStateOf(false) }
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
     LaunchedEffect(removed) { if (removed != null) { delay(6000); removed = null } }
     Card(modifier, padding = 20.dp) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // On a narrow screen the whole page scrolls, so the card doesn't.
+        Column(if (narrow) Modifier.fillMaxWidth() else Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text("TODAY", style = statusStyle("clean"), color = C.textMid)
@@ -347,7 +366,17 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
                     if (money > 0) Text(moneyText(money, f.currency), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.accent2)
                 }
             }
+            if (f.goalMin > 0) {
+                val done = today.sumOf { it.ms } + if (f.running) f.elapsed() else 0L
+                val goal = f.goalMin * 60_000L
+                Meter((done / goal.toFloat()).coerceIn(0f, 1f), color = if (done >= goal) C.accent2 else C.accent)
+                Text(if (done >= goal) "Goal of ${hoursText(goal)} reached" else "${hoursText(goal - done)} to go of ${hoursText(goal)}", style = T.label, color = C.textMid)
+            }
             WeekBars(f)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Add time", false, icon = Icons.Outlined.Add, onClick = add)
+                Pill("Invoice", false, icon = Icons.Outlined.Description, onClick = bill)
+            }
             val perProject = week.groupBy { it.name }.map { (name, list) -> Triple(name, list.sumOf { it.ms }, f.earned(list)) }
                 .sortedByDescending { it.second }
             if (perProject.isEmpty()) {
@@ -364,11 +393,11 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
             if (f.sessions.isNotEmpty()) {
                 Text("LATEST", style = statusStyle("clean"), color = C.textMid, modifier = Modifier.padding(top = 4.dp))
                 val t = DateTimeFormatter.ofPattern("EEE HH:mm")
-                f.sessions.take(4).forEach { s ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                f.sessions.take(if (all) 100 else 4).forEach { s ->
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Change this entry") { change(s) }, verticalAlignment = Alignment.CenterVertically) {
                         Text(t.format(Instant.ofEpochMilli(s.start).atZone(ZoneId.systemDefault())), style = T.label, color = C.textLow,
                             modifier = Modifier.width(76.dp))
-                        Text(s.name, style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(if (s.note.isEmpty()) s.name else "${s.name} · ${s.note}", style = T.text, color = C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text(hoursText(s.ms), style = T.text.copy(fontFeatureSettings = "tnum"), color = C.textMid)
                         Box(Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { f.deleteSession(s.id); removed = s },
                             contentAlignment = Alignment.Center) {
@@ -377,6 +406,7 @@ private fun HoursCard(f: Focus, modifier: Modifier, sendLog: () -> Unit) {
                     }
                 }
             }
+            if (f.sessions.size > 4) Pill(if (all) "Show fewer" else "Show all", false) { all = !all }
             removed?.let { s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Removed ${hoursText(s.ms)} on ${s.name}.", style = T.text, color = C.textMid, modifier = Modifier.weight(1f))
@@ -432,7 +462,7 @@ private fun ProjectEditor(f: Focus, p: Project?, close: () -> Unit) {
     var cur by remember { mutableStateOf(f.currency) }
     val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.width(620.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
+        Modifier.padding(12.dp).widthIn(max = 620.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
             .clickable(remember { MutableInteractionSource() }, indication = null) {}
             .verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -460,11 +490,11 @@ private fun ProjectEditor(f: Focus, p: Project?, close: () -> Unit) {
 
 @Composable
 internal fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
-                  keyboard: KeyboardType = KeyboardType.Text) {
+                  keyboard: KeyboardType = KeyboardType.Text, lines: Int = 1) {
     val shape = RoundedCornerShape(10.dp)
     Column(modifier) {
         Text(label, style = T.label, color = C.textMid, modifier = Modifier.padding(bottom = 4.dp))
-        BasicTextField(value, onChange, singleLine = true, textStyle = T.body.copy(color = C.textHi), cursorBrush = SolidColor(C.accent),
+        BasicTextField(value, onChange, singleLine = lines == 1, minLines = lines, textStyle = T.body.copy(color = C.textHi), cursorBrush = SolidColor(C.accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboard),
             modifier = Modifier.fillMaxWidth().clip(shape).background(C.tile).border(1.dp, C.line, shape)
                 .padding(horizontal = 12.dp, vertical = 12.dp))

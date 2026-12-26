@@ -45,7 +45,15 @@ class KeyDeck(
     val pages: List<KeyPage>?, val layouts: List<KeyLayout>?,
     val ask: (String, Map<String, Any>, (String?) -> Unit) -> Unit,
     val record: ((List<String>?) -> Unit) -> Unit,
+    /** The PC's newer tools; null when its String Deck is too old for them. */
+    val tools: dev.stringdeck.data.More? = null,
 )
+
+val STEP_KINDS = listOf("keys" to "Shortcut", "text" to "Text", "open" to "Open", "wait" to "Wait", "sound" to "Sound", "home" to "Smart home", "web" to "Web request",
+    "plugin" to "Add-on", "action" to "PC action")
+
+/** The steps this PC can do: the newer ones need its String Deck to know them. */
+internal fun stepKinds(m: More?) = STEP_KINDS.filter { (k, _) -> when (k) { "sound" -> "sounds"; "home" -> "home"; "web" -> "web"; "plugin" -> "plugins"; else -> null }?.let { m?.features?.contains(it) == true } ?: true }
 
 /** The icons a key can wear. The names are stored on the PC, so they never change. */
 val GLYPHS: Map<String, ImageVector> by lazy {
@@ -90,6 +98,10 @@ fun stepIcon(s: Step): ImageVector = when (s.kind) {
     "text" -> Icons.Outlined.TextFields
     "open" -> Icons.AutoMirrored.Outlined.OpenInNew
     "wait" -> Icons.Outlined.Schedule
+    "sound" -> Icons.Outlined.MusicNote
+    "home" -> Icons.Outlined.Lightbulb
+    "web" -> Icons.Outlined.Language
+    "plugin" -> Icons.Outlined.Extension
     else -> Icons.Outlined.Bolt
 }
 
@@ -191,7 +203,7 @@ fun KeyEditor(
                 Choice("Keep editing", false) { leaving = false }
                 Choice("Leave", false, onClick = close)
             } else {
-                if (own) Choice(if (trying) "Doing it…" else "Try on PC", false, icon = Icons.Outlined.PlayArrow, enabled = steps().isNotEmpty() && !trying) {
+                if (own) Choice(if (trying) "Doing it…" else if (isNarrow()) "Try" else "Try on PC", false, icon = Icons.Outlined.PlayArrow, enabled = steps().isNotEmpty() && !trying) {
                     trying = true
                     error = null
                     deck.ask("try_steps", mapOf("steps" to org.json.JSONArray(steps().map { it.json() }))) { bad -> trying = false; error = bad }
@@ -202,8 +214,17 @@ fun KeyEditor(
             }
         }
         Spacer(Modifier.height(8.dp))
+        val narrow = isNarrow()
+        if (narrow) Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppKey(preview, icon, { look = own.not() || !look }, Modifier.size(96.dp, 88.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("Name", key.name, { key = key.copy(name = it.take(40)); error = null })
+                if (own) Choice(if (look) "Steps" else "Look", false, icon = if (look) Icons.AutoMirrored.Outlined.List else Icons.Outlined.Palette) { look = !look }
+                if (own && key.off.isNotEmpty()) Field("Name while on", key.offName, { key = key.copy(offName = it.take(40)) })
+            }
+        }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.width(212.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!narrow) Column(Modifier.width(212.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("Name", key.name, { key = key.copy(name = it.take(40)); error = null })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     AppKey(preview, icon, { look = own.not() || !look }, Modifier.size(104.dp, 96.dp))
@@ -237,7 +258,7 @@ fun KeyEditor(
                 }
                 Spacer(Modifier.height(8.dp))
                 if (list.size < 20) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("keys" to "Shortcut", "text" to "Text", "open" to "Open", "wait" to "Wait", "action" to "PC action").forEach { (kind, name) ->
+                    stepKinds(deck.tools).forEach { (kind, name) ->
                         Choice(name, false, icon = stepIcon(Step(kind))) { form = list.size to Step(kind, ms = 500) }
                     }
                 }
@@ -284,22 +305,24 @@ private fun LookPicker(key: OwnKey, hasIcon: Boolean, modifier: Modifier, change
 
 /** One step: what to press, type, open, wait for or do. */
 @Composable
-private fun ColumnScope.StepForm(
+internal fun ColumnScope.StepForm(
     start: Step, deck: KeyDeck, installed: List<InstalledApp>?, icons: Map<String, ImageBitmap>, requestIcon: (String) -> Unit,
     loadInstalled: () -> Unit, back: () -> Unit, done: (Step) -> Unit,
 ) {
     var s by remember { mutableStateOf(start) }
     val ready = when (s.kind) {
         "keys" -> s.keys.isNotEmpty()
-        "text" -> s.text.isNotEmpty()
+        "text", "sound" -> s.text.isNotEmpty()
         "open" -> s.app != null || !s.run.isNullOrBlank()
         "wait" -> true
+        "home" -> s.app != null
+        "web" -> Regex("https?://[^/\\s@]+(/.*)?").matches(s.run ?: "")
         else -> s.action.isNotEmpty()
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back to the key", back)
         Text(when (s.kind) { "keys" -> if (s.keys.isEmpty()) "Which shortcut?" else comboName(s.keys); "text" -> "What should it type?"
-            "open" -> "What should it open?"; "wait" -> "Wait how long?"; else -> "What should the PC do?" },
+            "open" -> "What should it open?"; "wait" -> "Wait how long?"; "sound" -> "Which sound?"; "home" -> "What should it switch?"; "web" -> "Which web address?"; "plugin" -> "Which add-on?"; else -> "What should the PC do?" },
             style = T.title, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         PrimaryButton("OK", { done(s) }, Modifier.width(96.dp), enabled = ready)
     }
@@ -344,6 +367,46 @@ private fun ColumnScope.StepForm(
             }
             Spacer(Modifier.height(12.dp))
             Text("Give an app time to open before the next step types into it.", style = T.text, color = C.textMid)
+        }
+        "sound" -> {
+            LaunchedEffect(Unit) { deck.ask("sounds", emptyMap()) {} }
+            val list = deck.tools?.sounds?.items
+            if (list?.isEmpty() == true) Text("No sounds yet. Add some under More, Sounds.", style = T.text, color = C.textMid)
+            FlowRow(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                list?.forEach { x -> Choice(x.name, s.text == x.file) { s = s.copy(text = x.file) } }
+            }
+        }
+        "home" -> {
+            var bad by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) { deck.ask("home", emptyMap()) { bad = it } }
+            val m = deck.tools
+            if (bad != null) Text(bad!!, style = T.text, color = C.hot)
+            else if (m?.homeSet == false) Text("Connect Home Assistant first, in the String Deck app on the PC: Extras, Smart home.", style = T.text, color = C.textMid)
+            FlowRow(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                m?.things?.forEach { x -> Choice(x.name, s.app == x.id, icon = thingIcon(x.kind)) { s = s.copy(app = x.id, name = x.name) } }
+            }
+        }
+        "web" -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field("Address, starting with http", s.run ?: "", { s = s.copy(run = it.trim().take(1000)) })
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice("Just open it (GET)", s.action != "POST") { s = s.copy(action = "GET", text = "") }
+                Choice("Send text (POST)", s.action == "POST") { s = s.copy(action = "POST") }
+            }
+            if (s.action == "POST") Field("Text to send", s.text, { s = s.copy(text = it.take(2000)) })
+            Text("The PC calls this address, for example a webhook of IFTTT, Node-RED or n8n. Anyone who sees the key's steps sees the address.", style = T.label, color = C.textMid)
+        }
+        "plugin" -> {
+            LaunchedEffect(Unit) { deck.ask("plugins", emptyMap()) {} }
+            val list = deck.tools?.addOns
+            if (list?.isEmpty() == true) Text("No add-on is on. Add and switch them on in the String Deck app on the PC: Extras, Add-ons.", style = T.text, color = C.textMid)
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                list?.forEach { a ->
+                    Text(a.name, style = T.label, color = C.textMid)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        a.actions.forEach { x -> Choice(x, s.app == a.file && s.action == x) { s = s.copy(app = a.file, action = x) } }
+                    }
+                }
+            }
         }
         else -> FlowRow(Modifier.weight(1f).verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -455,23 +518,41 @@ private fun Contents(title: String, lines: List<String>) {
 fun PageSheet(p: KeyPage?, empty: Boolean, deck: KeyDeck, close: () -> Unit) {
     var name by remember { mutableStateOf(p?.name ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
+    var app by remember { mutableStateOf(p?.app?.let { dev.stringdeck.data.AppRef(it, p.appName ?: it) }) }
+    val tools = deck.tools?.takeIf { "follow" in it.features }
     BackHandler { close() }
     Box(Modifier.fillMaxSize().imePadding()) {
         Scrim(close) {
-            Card(Modifier.width(420.dp), padding = 20.dp) {
+            Card(Modifier.padding(12.dp).widthIn(max = 560.dp), padding = 20.dp) {
+              Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(error ?: if (p == null) "New page" else "Page", style = T.title, color = if (error != null) C.hot else C.textHi)
                 Spacer(Modifier.height(10.dp))
                 Field("Name, like the app its keys are for", name, { name = it.take(24) })
+                if (tools != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(app?.let { "Comes up by itself when you use ${it.name}" } ?: "Come up by itself when you use", style = T.text, color = C.textHi)
+                    Spacer(Modifier.height(6.dp))
+                    RunningApps(tools, app?.exe ?: "", { a, args -> deck.ask(a, args) {} }) { x ->
+                        app = if (app?.exe == x.exe) null else x
+                        if (name.isBlank()) name = x.name.take(24)
+                    }
+                    if (app != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Choice("No app, I'll swipe to it", false) { app = null }
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryButton(if (p == null) "Add" else "Save", {
-                        val args = if (p == null) mapOf("name" to name) else mapOf("id" to p.id, "name" to name)
+                        val link = if (tools == null) emptyMap() else mapOf("app" to (app?.exe ?: ""), "app_name" to (app?.name ?: ""))
+                        val args = if (p == null) mapOf("name" to name) + link else mapOf("id" to p.id, "name" to name) + link
                         deck.ask(if (p == null) "page_add" else "page_rename", args) { bad -> error = bad; if (bad == null) close() }
                     }, Modifier.width(112.dp), enabled = name.isNotBlank())
                     if (p != null && p.id != "main") ActionTile(Icons.Outlined.Delete, if (empty) "Remove page" else "Has keys on it", {
                         deck.ask("page_remove", mapOf("id" to p.id)) { bad -> error = bad; if (bad == null) close() }
                     }, enabled = empty)
                 }
+              }
             }
         }
     }

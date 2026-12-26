@@ -124,9 +124,11 @@ fun MeetingChip(s: Stats?, onClick: () -> Unit) {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Outlined.Videocam, contentDescription = "Camera on", tint = C.textHi, modifier = Modifier.size(18.dp))
         }
-        Spacer(Modifier.width(8.dp))
-        Text(m.app, style = T.text, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 140.dp))
+        if (!isNarrow()) {
+            Spacer(Modifier.width(8.dp))
+            Text(m.app, style = T.text, color = C.textHi, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp))
+        }
     }
 }
 

@@ -172,8 +172,8 @@ private fun Chip(text: String, color: Color, filled: Boolean) {
 @Composable
 private fun LiveTab(s: StreamState, shots: Map<String, ImageBitmap>, send: Send) {
     val keys = if (S.short) 66.dp else 80.dp
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    Sides(1f, 1.25f, first = { place ->
+        Column(place, verticalArrangement = Arrangement.spacedBy(S.gap)) {
             Preview(s, s.scene?.let { shots[it] }, Modifier.weight(1f).fillMaxWidth())
             Row(Modifier.fillMaxWidth().height(keys), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // Going on air and off it are the two presses that can't be taken back, so both are a hold.
@@ -186,7 +186,8 @@ private fun LiveTab(s: StreamState, shots: Map<String, ImageBitmap>, send: Send)
                 ActionTile(Icons.Outlined.Videocam, "OBS cam", { obs(send, "vcam") }, key, toggled = s.vcam == true, enabled = s.vcam != null, stacked = true)
             }
         }
-        Column(Modifier.weight(1.25f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
+    }, second = { place ->
+        Column(place, verticalArrangement = Arrangement.spacedBy(S.gap)) {
             LazyVerticalGrid(GridCells.Fixed(3), Modifier.weight(1f).fillMaxWidth().clip(shape),
                 horizontalArrangement = Arrangement.spacedBy(S.gap), verticalArrangement = Arrangement.spacedBy(S.gap)) {
                 items(s.scenes, key = { it }) { name -> SceneKey(name, name == s.scene, s.live, shots[name]) { obs(send, "scene", "name" to name) } }
@@ -202,7 +203,7 @@ private fun LiveTab(s: StreamState, shots: Map<String, ImageBitmap>, send: Send)
                 Effects.take(if (s.mic != null) 2 else 3).forEach { FxKey(it, send, key) }
             }
         }
-    }
+    })
 }
 
 /** The picture viewers get, with the stream's health on it. */
@@ -289,15 +290,15 @@ private fun GraphicsTab(s: StreamState, send: Send, copy: (String) -> Unit, edit
         else if (!s.connected && g.pages == 0 && g.url != null) Banner("Not using OBS? Add this browser source: ${g.url}", "Copy on PC") { copy(g.url) }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
             // With a banner above, the keys are too low for an icon over its label: then they stand side by side.
-            val tall = (maxHeight - (if (S.short) 48.dp else 54.dp)) / 3 >= if (S.short) 48.dp else 60.dp
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(S.gap * 2)) {
-                Group("Full screen", Modifier.weight(1f)) {
+            val tall = !isNarrow() && (maxHeight - (if (S.short) 48.dp else 54.dp)) / 3 >= if (S.short) 48.dp else 60.dp
+            val groups: @Composable (Modifier, Modifier, Modifier) -> Unit = { a, b, c ->
+                Group("Full screen", a) {
                     val left = countdown(g.endsAt)
                     Line { Toggle(tall, Icons.Outlined.HourglassTop, if (g.card == "soon") left ?: "0:00" else "Starting soon", g.card == "soon") { show("soon") } }
                     Line { Toggle(tall, Icons.Outlined.Coffee, "Be right back", g.card == "brb") { show("brb") } }
                     Line { Toggle(tall, Icons.Outlined.WavingHand, "Ending", g.card == "end") { show("end") } }
                 }
-                Group("On the picture", Modifier.weight(1.7f), action = { SmallButton(Icons.Outlined.Edit, "Edit text", edit) }) {
+                Group("On the picture", b, action = { SmallButton(Icons.Outlined.Edit, "Edit text", edit) }) {
                     Line {
                         Toggle(tall, Icons.Outlined.Badge, "Name", "name" in g.on) { words("name") }
                         Toggle(tall, Icons.Outlined.Campaign, "Message", "message" in g.on) { words("message") }
@@ -313,12 +314,14 @@ private fun GraphicsTab(s: StreamState, send: Send, copy: (String) -> Unit, edit
                         Score(g.texts["right"] ?: "Them", g.score.second) { gfx(send, "score", "side" to "right", "by" to it) }
                     }
                 }
-                Group("Effects", Modifier.weight(1.15f), action = {
+                Group("Effects", c, action = {
                     if (g.on.isNotEmpty() || g.card != null) SmallButton(Icons.Outlined.LayersClear, "Clear all") { gfx(send, "clear") }
                 }) {
                     Effects.chunked(2).forEach { row -> Line { row.forEach { FxKey(it, send, Modifier.weight(1f).fillMaxHeight(), tall) } } }
                 }
             }
+            if (isNarrow()) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(S.gap)) { Modifier.weight(1f).let { groups(it, it, it) } }
+            else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(S.gap * 2)) { groups(Modifier.weight(1f), Modifier.weight(1.7f), Modifier.weight(1.15f)) }
         }
     }
 }
@@ -400,8 +403,8 @@ private fun Banner(text: String, button: String, onClick: () -> Unit) {
 
 @Composable
 private fun MixerTab(s: StreamState, send: Send) {
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-        Card(Modifier.weight(1.3f).fillMaxHeight()) {
+    Sides(1.3f, 1f, first = { place ->
+        Card(place) {
             SectionTitle("Sound")
             if (s.sound.isEmpty()) Text("This scene collection has no sound sources in OBS yet.", style = T.text, color = C.textMid)
             LazyColumn(Modifier.weight(1f, fill = false)) {
@@ -418,7 +421,8 @@ private fun MixerTab(s: StreamState, send: Send) {
                 }
             }
         }
-        Card(Modifier.weight(1f).fillMaxHeight()) {
+    }, second = { place ->
+        Card(place) {
             SectionTitle("In “${s.scene ?: "this scene"}”")
             val seen = s.sources.filter { src -> s.sound.none { it.name == src.name } } // sound is on the left already
             if (seen.isEmpty()) Text("Nothing in this scene yet. Add a camera or a game in OBS.", style = T.text, color = C.textMid)
@@ -426,7 +430,7 @@ private fun MixerTab(s: StreamState, send: Send) {
                 items(seen, key = { it.id }) { SourceRow(it) { obs(send, "source", "id" to it.id, "on" to !it.on) } }
             }
         }
-    }
+    })
 }
 
 @Composable

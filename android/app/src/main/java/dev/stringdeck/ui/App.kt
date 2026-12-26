@@ -1,5 +1,14 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.Timeline
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.BatterySaver
 import androidx.compose.material.icons.outlined.CellTower
 import android.Manifest
@@ -29,6 +38,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -117,9 +128,18 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
 enum class MoreSection(val id: String, val label: String, val icon: ImageVector) {
     /** Not a page: it switches the app to the stream-only deck. The top tabs have their own tile for it. */
     Stream("stream", "Stream only", Icons.Outlined.CellTower),
+    Mixer("mixer", "Mixer", Icons.Outlined.GraphicEq),
+    Sounds("sounds", "Sounds", Icons.Outlined.LibraryMusic),
+    Past("history", "History", Icons.Outlined.Timeline),
+    Notes("notes", "Notifications", Icons.Outlined.NotificationsNone),
+    Rules("rules", "Rules", Icons.Outlined.AutoAwesome),
+    Files("files", "Files", Icons.Outlined.FolderOpen),
+    Home("home", "Smart home", Icons.Outlined.Lightbulb),
+    Chat("chat", "Twitch chat", Icons.AutoMirrored.Outlined.Chat),
     Processes("processes", "Processes", Icons.AutoMirrored.Outlined.ListAlt),
     Pcs("pcs", "PCs", Icons.Outlined.Computer),
     Saver("saver", "Power saver", Icons.Outlined.BatterySaver),
+    Turn("turn", "Direction", Icons.Outlined.ScreenRotation),
     Update("update", "Updates", Icons.Outlined.SystemUpdate),
 }
 
@@ -177,9 +197,12 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         when (id) {
             "processes" -> { moreId = "processes"; destId = "more" }
             "settings", "pcs" -> { moreId = "pcs"; destId = "more" }
+            "mixer", "sounds", "history", "notes", "rules", "files", "chat" -> { moreId = id; destId = "more" }
+            "home_things" -> { moreId = "home"; destId = "more" }
             else -> destId = id
         }
     }
+    val more = vm.more
     val send: Send = { a, args -> vm.send(a, args) }
     val select0: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
     val cfg = Dock.config
@@ -189,7 +212,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
 
     // Pages the PC has turned off disappear from the rail; fall back to Home if you were on one.
     val dests = Dest.entries.filter { it == Dest.Home || it == Dest.Screen || it == Dest.Focus || it == Dest.More || it.id in cfg.layout.pages }
-    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it == MoreSection.Saver || it.id in cfg.layout.pages ||
+    val sections = MoreSection.entries.filter { it == MoreSection.Pcs || it == MoreSection.Update || it == MoreSection.Saver || it == MoreSection.Turn || it.id in cfg.layout.pages || it.id in more.features ||
         it == MoreSection.Stream && cfg.layout.navStyle != "tabs" }
     val section = sections.firstOrNull { it.id == moreId } ?: MoreSection.Pcs
     val dest = dests.firstOrNull { it.id == destId } ?: Dest.Home
@@ -204,6 +227,38 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val focus = vm.focus
     LaunchedEffect(Unit) { while (true) { focus.tick(); delay(1000) } }
     LaunchedEffect(focus.finished) { if (focus.finished != null) { dimmer.wake(); if (!focus.fullScreen) destId = "focus" } }
+    // The app in front on the PC brings its page of keys, from Home too if you like; leaving the app brings you back.
+    val followed = more.front?.exe?.let { exe -> keyPages?.firstOrNull { it.app == exe }?.id }
+    var cameFrom by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(followed) {
+        if (followed != null) {
+            if (dest == Dest.Home && more.fromHome && !streamOnly && !HomeEdit.editing && !HomePage.onStream && HomePage.progress == 0f && !menuOpen && !meetOpen) { cameFrom = "home"; destId = "apps" }
+        } else { if (dest == Dest.Apps) cameFrom?.let { destId = it }; cameFrom = null }
+    }
+    // The phone's part of a rule, and the alerts: those wake it and buzz.
+    val haptic = androidx.compose.ui.platform.LocalView.current
+    LaunchedEffect(more.todo) {
+        val d = more.todo ?: return@LaunchedEffect
+        more.todo = null
+        if (d.wake || d.open != null && !d.saver) dimmer.wake()
+        d.open?.let { id ->
+            menuOpen = false
+            when (id) {
+                "meeting" -> meetOpen = true
+                "stream" -> vm.changeStreamOnly(true)
+                else -> { if (streamOnly) vm.changeStreamOnly(false); HomeEdit.editing = false; meetOpen = false; open(id) }
+            }
+        }
+        d.text?.let { more.banner = dev.stringdeck.data.Banner(System.nanoTime(), it, d.rule, null, false, "") }
+        if (d.saver) dimmer.startSaver()
+    }
+    LaunchedEffect(more.banner) {
+        if (more.banner?.alert == true) {
+            dimmer.wake()
+            repeat(3) { haptic.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); delay(180) }
+        }
+    }
+    LaunchedEffect(focus.away) { if (focus.away != null) dimmer.wake() }
     // The stream is followed only while its page is up. On air, that page never dims: the first tap has to count.
     val onStream = !dimmer.saver && (streamOnly || dest == Dest.Home && HomePage.onStream)
     LaunchedEffect(onStream) { vm.watchStream(onStream) }
@@ -257,6 +312,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             }
         } else {
             val live = conn is Conn.Live
+            val keyDeck = KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys, more)
             val railRight = cfg.layout.railRight
             val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
             // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
@@ -275,14 +331,23 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                                 AmbientPage(vm.ambient, stats, media, mediaArt, pc.name, send, vm::pickPhoto, vm::requestWallpaper, goHome)
                             }
                             Dest.Apps -> AppsScreen(launcher, icons, installed, clips.lastOrNull(), send, vm::requestIcon,
-                                vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" }, KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys))
+                                vm::loadInstalled, { vm.copyToPhone(it) }, { destId = "clipboard" }, keyDeck, followed)
                             Dest.Controls -> ControlsScreen(pc, stats, send, media, mediaArt) { meetOpen = true }
-                            Dest.Focus -> FocusScreen(focus, vm::sendFocusLog)
+                            Dest.Focus -> FocusScreen(focus, vm::sendFocusLog, vm::makeInvoice)
                             Dest.Clipboard -> ClipboardScreen(clips, transfer, send, { vm.copyToPhone(it) }, vm::sendFiles, vm::tell)
                             Dest.Screen -> {}
                             // With the top tabs the More menu picks the section, so the page needs no chips of its own.
                             Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { if (it == MoreSection.Stream) only(true) else moreId = it.id }) { s ->
                                 when (s) {
+                                    MoreSection.Mixer -> MixerScreen(more, icons, live, send)
+                                    MoreSection.Sounds -> SoundsScreen(more, live, send, vm::sendSounds)
+                                    MoreSection.Past -> PastScreen(more, live, send, vm::ask)
+                                    MoreSection.Notes -> NotesScreen(more, icons, send)
+                                    MoreSection.Rules -> RulesScreen(more, keyDeck, installed, icons, vm::requestIcon, { vm.loadInstalled(false) }, send)
+                                    MoreSection.Files -> FilesScreen(more, live, send, vm::fetchFile, vm::tell)
+                                    MoreSection.Home -> SmartHomeScreen(more, live, vm::ask)
+                                    MoreSection.Chat -> ChatScreen(more, live, send, vm::ask)
+                                    MoreSection.Turn -> TurnScreen()
                                     MoreSection.Processes -> ProcessesScreen(procs, send)
                                     MoreSection.Stream -> {}
                                     MoreSection.Saver -> PowerSaverScreen(dimmer)
@@ -349,7 +414,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                         Modifier.align(if (railRight) Alignment.CenterEnd else Alignment.CenterStart).alpha(barAlpha), listen)
                 }
                 else -> Row(Modifier.fillMaxSize()) {
-                    val slim = cfg.layout.navStyle == "icons"
+                    val slim = cfg.layout.navStyle == "icons" || isNarrow()
                     if (!railRight) Rail(dests, dest, select, live, pc.name, railRight, slim, safe, listen)
                     content(Modifier.weight(1f).fillMaxHeight().padding(
                         start = if (railRight) safe.h else 0.dp, end = if (railRight) 0.dp else safe.h, top = safe.v, bottom = safe.v))
@@ -363,11 +428,13 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                 listen = listen, stop = vm::stopListening, ask = vm::ask, undo = vm::undoAssistant,
                 close = vm::closeAssistant, setSpeak = vm::setSpeakReplies))
         }
+        if (pc != null) ToolBanner(more, icons) { id -> if (streamOnly) vm.changeStreamOnly(false); menuOpen = false; meetOpen = false; open(id) }
+        if (focus.away != null && !focus.fullScreen) AwayCard(focus)
         if (pc != null) StreamSettings(streamEdit, stream, send, streamSlide, vm::changeStreamSlide) { streamEdit = false }
         UpdateDialog(vm.updater)
         PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
-        if (focus.fullScreen) FocusMode(focus, safe)
+        if (focus.fullScreen) { FocusMode(focus, safe); AwayCard(focus) }
         if (dimmer.dimmed) Box(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.6f)))
     }
 }
@@ -447,9 +514,11 @@ private fun FloatingNav(dests: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit,
 private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here: String, menuOpen: Boolean, openMenu: () -> Unit,
                     live: Boolean, assistant: () -> Unit, timer: @Composable () -> Unit = {}) {
     val now = rememberNow()
-    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Narrow: the menu button names the page that is up, and the clock goes.
+    val narrow = isNarrow()
+    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = if (narrow) 10.dp else 16.dp, end = if (narrow) 14.dp else 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         tabs.forEach { d -> TabPill(d.label, d == dest) { onSelect(d) } }
-        if (dest !in tabs) TabPill(here, true) { openMenu() }
+        if (dest !in tabs && !narrow) TabPill(here, true) { openMenu() }
         Spacer(Modifier.width(4.dp))
         val shape = RoundedCornerShape(14.dp)
         val fill by animateColorAsState(if (menuOpen) C.selected else C.surface.copy(alpha = 0f), tween(150), label = "menu")
@@ -460,20 +529,20 @@ private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here
                 .padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("More", style = T.body, color = C.textMid, maxLines = 1)
+            if (!narrow || dest in tabs) Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+            Text(if (narrow && dest !in tabs) here else "More", style = T.body, color = if (narrow && dest !in tabs) C.textHi else C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 88.dp))
             Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = C.textMid,
                 modifier = Modifier.padding(start = 2.dp).size(20.dp).graphicsLayer { rotationZ = turn })
         }
         Spacer(Modifier.weight(1f))
         timer()
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(if (narrow) 6.dp else 12.dp))
         AssistantButton(38.dp, assistant)
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(if (narrow) 8.dp else 16.dp))
         Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm)
             .semantics { contentDescription = if (live) "Connected" else "Offline" })
-        if (Dock.config.layout.showClock) {
+        if (Dock.config.layout.showClock && !narrow) {
             Spacer(Modifier.width(12.dp))
             Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
         }
@@ -484,7 +553,8 @@ private fun TopTabs(tabs: List<Dest>, dest: Dest, onSelect: (Dest) -> Unit, here
 @Composable
 private fun StreamBar(tab: StreamTab, onSelect: (StreamTab) -> Unit, s: dev.stringdeck.data.StreamState, live: Boolean, assistant: () -> Unit, leave: () -> Unit) {
     val now = rememberNow()
-    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = 16.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(S.bar).padding(start = if (isNarrow()) 8.dp else 16.dp, end = if (isNarrow()) 14.dp else 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val narrow = isNarrow()
         StreamTab.entries.forEach { t -> TabPill(t.label, t == tab) { onSelect(t) } }
         Spacer(Modifier.width(4.dp))
         val shape = RoundedCornerShape(14.dp)
@@ -492,19 +562,18 @@ private fun StreamBar(tab: StreamTab, onSelect: (StreamTab) -> Unit, s: dev.stri
             Modifier.heightIn(min = 44.dp).clip(shape).border(1.dp, C.line, shape).clickable(role = Role.Button, onClick = leave).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Full deck", style = T.body, color = C.textMid, maxLines = 1)
+            if (!narrow) Icon(Icons.Outlined.GridView, contentDescription = null, tint = C.textMid, modifier = Modifier.padding(end = 8.dp).size(18.dp))
+            Text(if (narrow) "Back" else "Full deck", style = T.body, color = C.textMid, maxLines = 1)
         }
         Spacer(Modifier.weight(1f))
         // On the Live page the picture already says it.
-        if (tab != StreamTab.Live) StreamChips(s)
+        if (tab != StreamTab.Live && !narrow) StreamChips(s)
         Spacer(Modifier.width(12.dp))
         AssistantButton(38.dp, assistant)
         Spacer(Modifier.width(16.dp))
         Box(Modifier.size(10.dp).clip(CircleShape).background(if (live) C.accent2 else C.warm)
             .semantics { contentDescription = if (live) "Connected" else "Offline" })
-        if (Dock.config.layout.showClock) {
+        if (Dock.config.layout.showClock && !narrow) {
             Spacer(Modifier.width(12.dp))
             Text(clockText(now), style = T.numM, color = C.textHi, maxLines = 1, softWrap = false)
         }
@@ -518,6 +587,7 @@ private class MenuItem(val label: String, val icon: ImageVector, val selected: B
 @Composable
 private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcName: String, latency: Int?, stream: () -> Unit, close: () -> Unit) {
     if (open) Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { close() } })
+    val cols = if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) 3 else 5
     AnimatedVisibility(
         open, Modifier.padding(start = 16.dp, top = 60.dp),
         enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.82f, stiffness = 520f), initialScale = 0.94f, transformOrigin = TransformOrigin(0.1f, 0f)),
@@ -525,8 +595,8 @@ private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcNam
     ) {
         val shape = RoundedCornerShape(20.dp)
         Column(
-            Modifier.width(600.dp).clip(shape).background(C.surface).border(1.dp, C.line, shape)
-                .clickable(remember { MutableInteractionSource() }, indication = null) {}.padding(12.dp),
+            Modifier.widthIn(max = 640.dp).padding(end = 12.dp).fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.line, shape)
+                .clickable(remember { MutableInteractionSource() }, indication = null) {}.verticalScroll(rememberScrollState()).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(Modifier.padding(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -542,13 +612,13 @@ private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcNam
             }
             // Stream isn't one more page but a different deck, so it takes the wide place.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.firstOrNull()?.let { MenuTile(it, Modifier.width(138.dp)) } // a column of the rows below: (600 - 2 x 12 - 3 x 8) / 4
-                StreamTile(stream, Modifier.weight(1f))
+                items.take(cols - 3).forEach { MenuTile(it, Modifier.weight(1f)) }
+                StreamTile(stream, Modifier.weight(3f))
             }
-            items.drop(1).chunked(4).forEach { row ->
+            items.drop(cols - 3).chunked(cols).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { m -> MenuTile(m, Modifier.weight(1f)) }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
@@ -559,7 +629,7 @@ private fun MenuPanel(open: Boolean, items: List<MenuItem>, live: Boolean, pcNam
 private fun StreamTile(onClick: () -> Unit, modifier: Modifier) {
     val shape = RoundedCornerShape(14.dp)
     Row(
-        modifier.height(84.dp).clip(shape).background(C.accent.copy(alpha = 0.14f)).border(1.dp, C.accent.copy(alpha = 0.5f), shape)
+        modifier.height(70.dp).clip(shape).background(C.accent.copy(alpha = 0.14f)).border(1.dp, C.accent.copy(alpha = 0.5f), shape)
             .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -579,14 +649,14 @@ private fun MenuTile(m: MenuItem, modifier: Modifier) {
     val down by press.collectIsPressedAsState()
     val scale by animateFloatAsState(if (down) 0.96f else 1f, spring(dampingRatio = 0.7f, stiffness = 700f), label = "tile")
     Column(
-        modifier.height(84.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape)
+        modifier.height(70.dp).graphicsLayer { scaleX = scale; scaleY = scale }.clip(shape)
             .background(if (m.selected) C.accent.copy(alpha = 0.22f) else C.surfaceHi)
             .border(1.dp, if (m.selected) C.accent else C.line, shape)
-            .clickable(press, indication = null, role = Role.Button, onClick = m.onClick).padding(12.dp),
+            .clickable(press, indication = null, role = Role.Button, onClick = m.onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Icon(m.icon, contentDescription = null, tint = if (m.selected) C.textHi else C.textMid, modifier = Modifier.size(24.dp))
-        Text(m.label, style = T.body, color = if (m.selected) C.textHi else C.textMid, maxLines = 1)
+        Text(m.label, style = T.text, color = if (m.selected) C.textHi else C.textMid, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
