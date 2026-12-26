@@ -135,7 +135,7 @@ fun ConnectScreen(
             }
             Spacer(Modifier.height(12.dp))
             ActionTile(Icons.Outlined.Usb, "Use the USB cable instead", { host = "127.0.0.1"; port = "8765" }, Modifier.fillMaxWidth())
-            Text("USB needs “adb reverse tcp:8765 tcp:8765” run once on the PC.", style = T.label, color = C.textLow,
+            Text("Easier: on the PC, open String Deck, Extras, and switch on USB cable. It connects this phone for you.", style = T.label, color = C.textLow,
                 modifier = Modifier.padding(top = 8.dp))
         }
     })

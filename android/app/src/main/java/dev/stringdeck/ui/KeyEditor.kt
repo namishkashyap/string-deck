@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,13 @@ class KeyDeck(
     val record: ((List<String>?) -> Unit) -> Unit,
     /** The PC's newer tools; null when its String Deck is too old for them. */
     val tools: dev.stringdeck.data.More? = null,
-)
+    /** Ask for data: the action, its arguments, the type of the answer. */
+    val fetch: (String, Map<String, Any>, String, (org.json.JSONObject?, String?) -> Unit) -> Unit = { _, _, _, _ -> },
+    /** Send a picture from the phone for a key; gives its name on the PC, or what went wrong. */
+    val picture: (android.net.Uri, (String?, String?) -> Unit) -> Unit = { _, _ -> },
+) {
+    fun can(what: String) = tools?.features?.contains(what) == true
+}
 
 val STEP_KINDS = listOf("keys" to "Shortcut", "text" to "Text", "open" to "Open", "wait" to "Wait", "sound" to "Sound", "home" to "Smart home", "web" to "Web request",
     "plugin" to "Add-on", "action" to "PC action")
@@ -107,8 +114,9 @@ fun stepIcon(s: Step): ImageVector = when (s.kind) {
 
 private enum class Part(val title: String, val empty: String) {
     Tap("Tap", "What should this key do? Add the first step."),
-    Off("Second tap", "Makes this an on/off key: the next tap does these steps instead, then it starts over."),
-    Hold("Hold", "Steps for holding the key, a second job for the same key."),
+    Double("Double tap", "Steps for two quick taps. A single tap then waits a moment, to see if a second one comes."),
+    Hold("Hold", "Steps for holding the key, one more job for the same key."),
+    Off("On/off", "Makes this an on/off key: the next tap does these steps instead, then it starts over."),
 }
 
 /** Rounded choice, one of several. */
@@ -154,7 +162,7 @@ fun KeyEditor(
     installed: List<InstalledApp>?, icons: Map<String, ImageBitmap>, requestIcon: (String) -> Unit, loadInstalled: () -> Unit, close: () -> Unit,
 ) {
     val own = item == null || item.own != null
-    val first = remember { item?.own ?: OwnKey(name = item?.name ?: "", icon = item?.glyph, color = item?.color) }
+    val first = remember { item?.own ?: OwnKey(name = item?.name ?: "", icon = item?.glyph, color = item?.color, pic = item?.pic) }
     var key by remember { mutableStateOf(first) }
     var part by remember { mutableStateOf(Part.Tap) }
     var look by remember { mutableStateOf(!own) }
@@ -164,9 +172,10 @@ fun KeyEditor(
     var leaving by remember { mutableStateOf(false) }
     var trying by remember { mutableStateOf(false) }
 
-    fun steps() = when (part) { Part.Tap -> key.steps; Part.Off -> key.off; Part.Hold -> key.hold }
+    fun stepsOf(p: Part) = when (p) { Part.Tap -> key.steps; Part.Off -> key.off; Part.Hold -> key.hold; Part.Double -> key.double }
+    fun steps() = stepsOf(part)
     fun put(s: List<Step>) {
-        key = when (part) { Part.Tap -> key.copy(steps = s); Part.Off -> key.copy(off = s); Part.Hold -> key.copy(hold = s) }
+        key = when (part) { Part.Tap -> key.copy(steps = s); Part.Off -> key.copy(off = s); Part.Hold -> key.copy(hold = s); Part.Double -> key.copy(double = s) }
         error = null
     }
     fun leave() { if (key == first || leaving) close() else leaving = true }
@@ -182,10 +191,14 @@ fun KeyEditor(
             put("name", key.name.trim())
             key.icon?.let { put("icon", it) }
             key.color?.let { put("color", it) }
+            put("pic", key.pic ?: org.json.JSONObject.NULL)
         }
         deck.ask(if (own) "set_key" else "set_look", args) { bad -> saving = false; if (bad == null) close() else error = bad }
     }
-    val preview = LauncherItem(key.name.ifBlank { "Name" }, item?.kind ?: "own", item?.icon, item?.action, glyph = key.icon, color = key.color)
+    val preview = LauncherItem(key.name.ifBlank { "Name" }, item?.kind ?: "own", key.pic?.let { "pic:$it" } ?: item?.takeIf { it.pic == null }?.icon, item?.action, glyph = key.icon, color = key.color,
+        own = key.takeIf { own })
+    val face = key.pic?.let { icons["pic:$it"] } ?: icon.takeIf { item?.pic == null }
+    LaunchedEffect(key.pic) { key.pic?.let { requestIcon("pic:$it") } }
 
     Sheet({ if (form != null) form = null else leave() }) {
         val f = form
@@ -216,7 +229,7 @@ fun KeyEditor(
         Spacer(Modifier.height(8.dp))
         val narrow = isNarrow()
         if (narrow) Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppKey(preview, icon, { look = own.not() || !look }, Modifier.size(96.dp, 88.dp))
+            AppKey(preview, face, { look = own.not() || !look }, Modifier.size(96.dp, 88.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field("Name", key.name, { key = key.copy(name = it.take(40)); error = null })
                 if (own) Choice(if (look) "Steps" else "Look", false, icon = if (look) Icons.AutoMirrored.Outlined.List else Icons.Outlined.Palette) { look = !look }
@@ -227,16 +240,16 @@ fun KeyEditor(
             if (!narrow) Column(Modifier.width(212.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Field("Name", key.name, { key = key.copy(name = it.take(40)); error = null })
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    AppKey(preview, icon, { look = own.not() || !look }, Modifier.size(104.dp, 96.dp))
+                    AppKey(preview, face, { look = own.not() || !look }, Modifier.size(104.dp, 96.dp))
                     if (own) Choice(if (look) "Steps" else "Look", false, icon = if (look) Icons.AutoMirrored.Outlined.List else Icons.Outlined.Palette) { look = !look }
                 }
                 if (own && key.off.isNotEmpty()) Field("Name while on", key.offName, { key = key.copy(offName = it.take(40)) })
             }
-            if (look) LookPicker(key, item != null && !own, Modifier.weight(1f)) { key = it }
+            if (look) LookPicker(key, item != null && !own, deck, Modifier.weight(1f), { error = it }) { key = it }
             else Column(Modifier.weight(1f).fillMaxHeight()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Part.entries.forEach { p ->
-                        val n = when (p) { Part.Tap -> key.steps; Part.Off -> key.off; Part.Hold -> key.hold }.size
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Part.entries.filter { it != Part.Double || deck.can("double") }.forEach { p ->
+                        val n = stepsOf(p).size
                         Choice(if (n > 0) "${p.title} · $n" else p.title, part == p) { part = p }
                     }
                 }
@@ -267,9 +280,18 @@ fun KeyEditor(
     }
 }
 
-/** Icon and colour. */
+/** Picture or icon, and colour. */
 @Composable
-private fun LookPicker(key: OwnKey, hasIcon: Boolean, modifier: Modifier, change: (OwnKey) -> Unit) {
+private fun LookPicker(key: OwnKey, hasIcon: Boolean, deck: KeyDeck, modifier: Modifier, fail: (String?) -> Unit, change: (OwnKey) -> Unit) {
+    var sending by remember { mutableStateOf(false) }
+    val now = rememberUpdatedState(key)
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            sending = true
+            fail(null)
+            deck.picture(uri) { name, bad -> sending = false; fail(bad); if (name != null) change(now.value.copy(pic = name, icon = null)) }
+        }
+    }
     Column(modifier.fillMaxHeight().verticalScroll(rememberScrollState())) {
         Text("Colour", style = T.label, color = C.textMid)
         Spacer(Modifier.height(4.dp))
@@ -286,15 +308,26 @@ private fun LookPicker(key: OwnKey, hasIcon: Boolean, modifier: Modifier, change
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (deck.can("pics")) {
+            Text("Picture", style = T.label, color = C.textMid)
+            Spacer(Modifier.height(4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Choice(if (sending) "Sending…" else if (key.pic != null) "Another picture or GIF" else "Your own picture or GIF", key.pic != null, icon = Icons.Outlined.Image, enabled = !sending) {
+                    pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (key.pic != null) Choice("Remove it", false) { change(key.copy(pic = null)) }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
         Text("Icon", style = T.label, color = C.textMid)
         Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (hasIcon) Choice("Its own icon", key.icon == null) { change(key.copy(icon = null)) }
+            if (hasIcon) Choice("Its own icon", key.icon == null && key.pic == null) { change(key.copy(icon = null, pic = null)) }
             GLYPHS.forEach { (id, g) ->
                 val on = key.icon == id
                 val s = RoundedCornerShape(10.dp)
                 Box(Modifier.size(44.dp).clip(s).background(if (on) C.accent.copy(alpha = 0.22f) else Color.Transparent)
-                    .border(1.dp, if (on) C.accent else Color.Transparent, s).clickable(role = Role.Button) { change(key.copy(icon = id)) }
+                    .border(1.dp, if (on) C.accent else Color.Transparent, s).clickable(role = Role.Button) { change(key.copy(icon = id, pic = null)) }
                     .semantics { contentDescription = "Icon: $id"; selected = on }, contentAlignment = Alignment.Center) {
                     Icon(g, null, tint = if (on) C.textHi else C.textMid, modifier = Modifier.size(24.dp))
                 }
@@ -507,7 +540,7 @@ fun LayoutSheet(deck: KeyDeck, close: () -> Unit) {
 }
 
 @Composable
-private fun Contents(title: String, lines: List<String>) {
+internal fun Contents(title: String, lines: List<String>) {
     if (lines.isEmpty()) return
     Text(title, style = T.section, color = C.textHi, modifier = Modifier.padding(top = 6.dp))
     lines.forEach { Text(it, style = T.text, color = C.textMid) }

@@ -152,6 +152,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val found by vm.found.collectAsStateWithLifecycle()
     val searching by vm.searching.collectAsStateWithLifecycle()
+    val usbAsk by vm.usbAsk.collectAsStateWithLifecycle()
     val pairing by vm.pairing.collectAsStateWithLifecycle()
     val launcher by vm.launcher.collectAsStateWithLifecycle()
     val icons by vm.icons.collectAsStateWithLifecycle()
@@ -312,7 +313,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
             }
         } else {
             val live = conn is Conn.Live
-            val keyDeck = KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys, more)
+            val keyDeck = KeyDeck(keyPages, layouts, vm::ask, vm::recordKeys, more, vm::fetch, vm::keyPicture)
             val railRight = cfg.layout.railRight
             val select: (Dest) -> Unit = { destId = it.id; HomeEdit.editing = false; menuOpen = false; meetOpen = false }
             // On a bare wallpaper (nothing over it) the bar fades away with the page's buttons; a tap brings both back.
@@ -432,6 +433,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
         if (focus.away != null && !focus.fullScreen) AwayCard(focus)
         if (pc != null) StreamSettings(streamEdit, stream, send, streamSlide, vm::changeStreamSlide) { streamEdit = false }
         UpdateDialog(vm.updater)
+        UsbDialog(usbAsk, { vm.usbAsk.value = null; vm.switchTo(it) }) { vm.usbAsk.value = null }
         PairDialog(pairing, { pairing?.let { vm.askToPair(it.pc) } }, vm::cancelPair)
         // The focus screen covers everything, the PC or no PC.
         if (focus.fullScreen) { FocusMode(focus, safe); AwayCard(focus) }

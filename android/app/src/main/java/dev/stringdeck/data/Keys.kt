@@ -36,16 +36,20 @@ data class Step(
     }
 }
 
-/** A key you made: what a tap does, and if it has them, what the second tap (on/off keys) and a hold do. */
+/** A key you made: what a tap does, and if it has them, what the next tap (on/off keys), a hold and a double tap do. [pic] is its own picture. */
 data class OwnKey(
     val id: String = "", val name: String = "", val icon: String? = null, val color: String? = null,
     val steps: List<Step> = emptyList(), val offName: String = "", val off: List<Step> = emptyList(), val hold: List<Step> = emptyList(),
+    val double: List<Step> = emptyList(), val pic: String? = null,
 ) {
     fun json(): JSONObject = JSONObject().put("id", id).put("name", name.trim()).put("steps", array(steps)).apply {
         icon?.let { put("icon", it) }
         color?.let { put("color", it) }
         if (off.isNotEmpty()) put("off", JSONObject().put("name", offName.trim()).put("steps", array(off)))
         if (hold.isNotEmpty()) put("hold", JSONObject().put("steps", array(hold)))
+        // Always there, so the PC knows this app has them and an empty one means "none".
+        put("double", if (double.isEmpty()) JSONObject.NULL else JSONObject().put("steps", array(double)))
+        put("pic", pic ?: JSONObject.NULL)
     }
 
     private fun array(s: List<Step>) = JSONArray(s.map { it.json() })
@@ -75,7 +79,7 @@ fun parseLauncherItem(o: JSONObject): LauncherItem {
     val own = o.optJSONObject("own")?.let {
         OwnKey(it.optString("id"), it.optString("name"), it.str("icon"), it.str("color"), parseSteps(it.optJSONArray("steps")),
             it.optJSONObject("off")?.str("name") ?: "", parseSteps(it.optJSONObject("off")?.optJSONArray("steps")),
-            parseSteps(it.optJSONObject("hold")?.optJSONArray("steps")))
+            parseSteps(it.optJSONObject("hold")?.optJSONArray("steps")), parseSteps(it.optJSONObject("double")?.optJSONArray("steps")), it.str("pic"))
     }
     return LauncherItem(o.optString("name"), o.optString("kind"), o.str("icon"), o.str("action"),
         o.str("page") ?: "main", o.str("glyph"), o.str("color"), if (own?.off?.isNotEmpty() == true) o.optBoolean("on") else null, own)

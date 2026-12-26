@@ -43,6 +43,8 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
@@ -141,6 +143,7 @@ fun AppKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
+    onDouble: (() -> Unit)? = null,
     iconSize: Dp = 40.dp,
     plain: Boolean = Dock.config.layout.keyStyle == "plain",
     showLabel: Boolean = true,
@@ -169,6 +172,8 @@ fun AppKey(
             .semantics { item.on?.let { stateDescription = if (it) "On" else "Off" } }
             .combinedClickable(
                 interactionSource = interaction, indication = null, role = Role.Button,
+                // Only on a key that has one: with it, a single tap has to wait and see if a second one comes.
+                onDoubleClick = onDouble?.let { { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); it() } },
                 onLongClick = onLongClick?.let { { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() } },
             ) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
             .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -177,7 +182,9 @@ fun AppKey(
     ) {
         val scale = if (pressed) 0.92f else 1f
         Box(Modifier.size(iconSize * scale), contentAlignment = Alignment.Center) {
-            if (icon != null && item.glyph == null) {
+            if (icon != null && item.pic != null) {
+                KeyPicture(item.icon!!, icon, Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)))
+            } else if (icon != null && item.glyph == null) {
                 Image(icon, contentDescription = null, modifier = Modifier.fillMaxSize())
             } else {
                 val tint = lit?.let(::inkOn) ?: own ?: if (item.action == "screen_record" && item.glyph == null) C.hot else C.textHi
@@ -230,6 +237,8 @@ fun AppsScreen(
     var naming by remember { mutableStateOf<KeyPage?>(null) }     // the page being named; a blank id is a new one
     var layouts by remember { mutableStateOf(false) }
     var packs by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<Map<String, Any>?>(null) }  // the page or key shown as QR codes
+    var scanning by remember { mutableStateOf(false) }
     val pages = deck.pages ?: listOf(KeyPage("main", "Keys"))
     val pager = rememberPagerState { pages.size }
     val scope = rememberCoroutineScope()
@@ -239,7 +248,7 @@ fun AppsScreen(
     LaunchedEffect(pages.size) { if (pages.size > known && known > 0 && arranging) pager.animateScrollToPage(pages.lastIndex); known = pages.size }
     // The page for the app in front comes into view, and the one you were on comes back after it.
     var before by rememberSaveable { mutableStateOf<String?>(null) }
-    val busy = arranging || adding || making != null || naming != null || editing != null || layouts
+    val busy = arranging || adding || making != null || naming != null || editing != null || layouts || sharing != null || scanning
     LaunchedEffect(follow, busy) {
         if (busy) return@LaunchedEffect
         val to = pages.indexOfFirst { it.id == (follow ?: before) }
@@ -289,6 +298,7 @@ fun AppsScreen(
                             Box(Modifier.fillMaxSize()) {
                                 AppKey(item, item.icon?.let { icons[it] }, { if (arranging) editing = i else send("launch", mapOf("index" to i)) },
                                     Modifier.fillMaxSize(), onLongClick = if (!arranging && item.own?.hold?.isNotEmpty() == true) ({ send("launch", mapOf("index" to i, "hold" to true)) }) else null,
+                                    onDouble = if (!arranging && item.own?.double?.isNotEmpty() == true) ({ send("launch", mapOf("index" to i, "how" to "double")) }) else null,
                                     iconSize = (keyH * 0.4f).coerceIn(28.dp, 56.dp), labelLines = if (keyH >= 92.dp) 2 else 1)
                                 if (arranging) Box(
                                     Modifier.align(Alignment.TopEnd).padding(4.dp).size(30.dp).clip(CircleShape).background(C.surface)
@@ -307,6 +317,7 @@ fun AppsScreen(
                 ) {
                     Text(if (deck.pages == null) "Drag keys to reorder · tap one to edit" else "Drag to reorder, tap to edit", style = T.text, color = C.textMid,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(horizontal = 14.dp))
+                    if (deck.can("share")) IconButton(Icons.Outlined.QrCode2, "Share this page") { sharing = mapOf("page" to page.id) }
                     if (deck.pages != null) {
                         IconButton(Icons.Outlined.Edit, "Name this page") { naming = page }
                         IconButton(Icons.Outlined.CreateNewFolder, "New page") { naming = KeyPage("", "") }
@@ -326,13 +337,15 @@ fun AppsScreen(
                     change = if (deck.pages == null) null else ({ making = i; editing = null }),
                     pages = pages.filter { it.id != item.page },
                     toPage = { p -> send("key_page", mapOf("index" to i, "page" to p)); editing = null },
+                    share = if (deck.can("share")) ({ sharing = mapOf("index" to i); editing = null }) else null,
                     remove = { send("remove_app", mapOf("index" to i)); editing = null },
                     close = { editing = null })
             }
         }
         if (adding) AddSheet(installed, icons, requestIcon, { loadInstalled(true) }, { a, args -> send(a, if (deck.pages == null) args else args + ("page" to page.id)) },
             make = if (deck.pages == null) null else ({ adding = false; making = -1 }), arrange = { adding = false; arranging = true },
-            pagesFor = if (deck.tools?.features?.contains("follow") == true) ({ adding = false; packs = true }) else null, close = { adding = false })
+            pagesFor = if (deck.tools?.features?.contains("follow") == true) ({ adding = false; packs = true }) else null,
+            scan = if (deck.can("share")) ({ adding = false; scanning = true }) else null, close = { adding = false })
         if (packs) PackSheet(deck, pages, { p -> packs = false; naming = p }) { packs = false }
         making?.let { i ->
             val item = items.getOrNull(i)
@@ -341,6 +354,8 @@ fun AppsScreen(
         }
         naming?.let { p -> PageSheet(p.takeIf { it.id.isNotEmpty() }, items.none { it.page == p.id }, deck) { naming = null } }
         if (layouts) LayoutSheet(deck) { layouts = false }
+        sharing?.let { ShareSheet(deck, it) { sharing = null } }
+        if (scanning) ScanSheet(deck, page.id) { scanning = false }
     }
 }
 
@@ -373,7 +388,7 @@ private fun ClipPanel(clip: Clip?, copyToPhone: (String) -> Unit, openClipboard:
 /** Long-press menu for a key: move it or take it off. */
 @Composable
 private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitmap?, move: (Int) -> Unit, change: (() -> Unit)?, pages: List<KeyPage>,
-                    toPage: (String) -> Unit, remove: () -> Unit, close: () -> Unit) {
+                    toPage: (String) -> Unit, share: (() -> Unit)?, remove: () -> Unit, close: () -> Unit) {
     Scrim(close) {
         Card(Modifier.width(360.dp), padding = 20.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -401,6 +416,10 @@ private fun EditKey(item: LauncherItem, index: Int, count: Int, icon: ImageBitma
                 ActionTile(Icons.AutoMirrored.Outlined.ArrowForward, "Later", { move(index + 1) }, Modifier.weight(1f), enabled = index < count - 1)
             }
             Spacer(Modifier.height(8.dp))
+            if (share != null) {
+                ActionTile(Icons.Outlined.QrCode2, "Share as a QR code", share, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ActionTile(Icons.Outlined.Delete, "Remove", remove, Modifier.weight(1f))
                 ActionTile(Icons.Outlined.Close, "Done", close, Modifier.weight(1f))
@@ -420,6 +439,7 @@ private fun AddSheet(
     make: (() -> Unit)?,
     arrange: () -> Unit,
     pagesFor: (() -> Unit)?,
+    scan: (() -> Unit)?,
     close: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
@@ -473,6 +493,10 @@ private fun AddSheet(
                     }
                     if (pagesFor != null) {
                         ActionTile(Icons.Outlined.AutoAwesome, "Pages for your apps", pagesFor, Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(if (scan != null) 8.dp else 12.dp))
+                    }
+                    if (scan != null) {
+                        ActionTile(Icons.Outlined.QrCodeScanner, "Scan keys from another phone", scan, Modifier.fillMaxWidth())
                         Spacer(Modifier.height(12.dp))
                     }
                     Text("Ready-made keys", style = T.section, color = C.textHi)

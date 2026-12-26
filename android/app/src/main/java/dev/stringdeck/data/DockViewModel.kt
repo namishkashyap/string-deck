@@ -60,7 +60,11 @@ data class Transfer(val name: String, val sent: Long, val total: Long, val index
 private const val HISTORY = 90
 private const val DISCOVERY_PORT = 8766
 
-class DockViewModel(app: Application) : AndroidViewModel(app) {
+/** Where an icon from the PC is kept on the phone. */
+fun iconFile(ctx: Context, key: String) = File(File(ctx.filesDir, "icons").apply { mkdirs() }, java.security.MessageDigest.getInstance("SHA-1")
+    .digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".png")
+
+class DockViewModel(private val app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("dock", Context.MODE_PRIVATE)
     private val http = OkHttpClient.Builder()
         .pingInterval(10, TimeUnit.SECONDS)
@@ -93,6 +97,9 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     val keyPages = MutableStateFlow<List<KeyPage>?>(null)
     val layouts = MutableStateFlow<List<KeyLayout>?>(null)
     @Volatile private var recorded: List<String>? = null
+    private val replies = ConcurrentHashMap<String, JSONObject>()
+    /** The PC asked, over the cable, to be used that way: the person on the phone decides. */
+    val usbAsk = MutableStateFlow<SavedPc?>(null)
     val clips = MutableStateFlow<List<Clip>>(emptyList())
     val transfer = MutableStateFlow<Transfer?>(null)
     val latency = MutableStateFlow<Int?>(null)
@@ -166,7 +173,6 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
     private val waiters = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
     private val iconRequests = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var fileReady: CompletableDeferred<JSONObject>? = null
-    private val iconDir by lazy { File(app.filesDir, "icons").apply { mkdirs() } }
     private val quiet = setOf("assistant", "media_toggle", "media_play", "media_pause", "media_next", "media_prev", "media_seek",
         "media_skip", "media_select", "get_icon", "get_installed", "ping", "file_chunk", "file_begin", "file_end", "get_clips", "move_app", "set_tiles", "stream_watch",
         "mixer_watch", "history", "sounds", "files", "file_piece", "front_apps", "packs", "notes_dismiss")
@@ -347,13 +353,14 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 items.mapNotNull { it.icon }.forEach(::requestIcon)
             }
             "layouts" -> layouts.value = parseLayouts(j.optJSONArray("items"))
+            "share", "shared", "picture" -> replies[j.optString("type")] = j
             "recorded" -> recorded = j.optJSONArray("keys")?.let { a -> List(a.length()) { a.optString(it) } }
             "icon" -> {
                 val key = j.optString("key")
                 val b64 = if (j.isNull("png")) null else j.optString("png")
                 if (b64 == null) return
                 val bytes = Base64.decode(b64, Base64.DEFAULT)
-                runCatching { File(iconDir, iconFile(key)).writeBytes(bytes) }
+                runCatching { iconFile(app, key).writeBytes(bytes) }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bmp -> icons.update { it + (key to bmp.asImageBitmap()) } }
             }
             "installed" -> {
@@ -411,14 +418,11 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- launcher ----------
 
-    private fun iconFile(key: String) = java.security.MessageDigest.getInstance("SHA-1")
-        .digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".png"
-
     /** Show an app's icon: from the phone's cache if it has it, otherwise ask the PC once. */
     fun requestIcon(key: String) {
         if (icons.value.containsKey(key) || !iconRequests.add(key)) return
         viewModelScope.launch(Dispatchers.IO) {
-            val f = File(iconDir, iconFile(key))
+            val f = iconFile(app, key)
             val bmp = if (f.exists()) BitmapFactory.decodeFile(f.path) else null
             if (bmp != null) icons.update { it + (key to bmp.asImageBitmap()) }
             else if (conn.value is Conn.Live) send("get_icon", mapOf("key" to key))
@@ -436,6 +440,61 @@ class DockViewModel(app: Application) : AndroidViewModel(app) {
                 else -> { done(null); if (!r.isNull("message")) say(r.optString("message"), true) }
             }
         }
+    }
+
+    /** Like [ask], for a command that answers with data of [type]: [done] gets it, or what went wrong. */
+    fun fetch(action: String, args: Map<String, Any>, type: String, done: (JSONObject?, String?) -> Unit) {
+        viewModelScope.launch {
+            replies.remove(type)
+            val r = request(action, args)
+            val got = replies.remove(type)
+            if (r?.optBoolean("ok") == true && got != null) done(got, null)
+            else done(null, r?.optString("message")?.takeIf { it.isNotBlank() && it != "null" } ?: "The PC didn't answer. Try again.")
+        }
+    }
+
+    /** Sends a picture or GIF from the phone for a key; [done] gets its name on the PC, or what went wrong. */
+    fun keyPicture(uri: android.net.Uri, done: (String?, String?) -> Unit) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) { runCatching { smallPicture(uri) }.getOrNull() }
+            if (bytes == null) return@launch done(null, "That picture can't be opened")
+            if (bytes.size > 8_000_000) return@launch done(null, "That GIF is too big. Use one under 8 MB")
+            replies.remove("picture")
+            var from = 0
+            while (from < bytes.size) {
+                val to = minOf(from + 512 * 1024, bytes.size)
+                val r = request("set_picture", mapOf("data" to Base64.encodeToString(bytes, from, to - from, Base64.NO_WRAP), "start" to (from == 0), "end" to (to == bytes.size)))
+                if (r?.optBoolean("ok") != true) return@launch done(null, r?.optString("message") ?: "The PC didn't answer. Try again.")
+                from = to
+            }
+            val name = replies.remove("picture")?.optString("name")
+            if (name == null) done(null, "The PC didn't answer. Try again.") else { requestIcon("pic:$name"); done(name, null) }
+        }
+    }
+
+    /** A GIF as it is; anything else the right way up and no bigger than a key needs, so any format the phone knows works. */
+    private fun smallPicture(uri: android.net.Uri): ByteArray {
+        val cr = app.contentResolver
+        val head = ByteArray(4)
+        cr.openInputStream(uri)!!.use { it.read(head) }
+        if (String(head) == "GIF8" || android.os.Build.VERSION.SDK_INT < 28) return cr.openInputStream(uri)!!.use { s ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(65536)
+            while (out.size() <= 8_000_000) { val n = s.read(buf); if (n < 0) break; out.write(buf, 0, n) }
+            out.toByteArray()
+        }
+        val bmp = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(cr, uri)) { d, info, _ ->
+            d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+            val k = 512f / maxOf(info.size.width, info.size.height)
+            if (k < 1) d.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1))
+        }
+        return java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    }
+
+    fun askUsb(name: String, port: Int, key: String) {
+        if (!Regex("[0-9a-f]{32}").matches(key) || port !in 1..65535) return
+        if (savedHost == "127.0.0.1" && conn.value is Conn.Live) return
+        usbAsk.value = SavedPc(name.take(40).ifBlank { "PC" }, "127.0.0.1", port, key, null)
     }
 
     /** Waits for one shortcut on the PC's keyboard, ten seconds at most; null when nothing was pressed. */

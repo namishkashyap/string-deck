@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The assistant: speech recognition (asked for on the first tap of the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Scanning shared keys (asked for when you tap Scan keys). A phone without a camera can still use the app. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Focus: silence the phone while the focus screen is up (only if the person allows it in Android settings). -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 

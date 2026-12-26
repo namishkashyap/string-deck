@@ -663,13 +663,14 @@ private fun AppKeys(apps: List<LauncherItem>, icons: Map<String, ImageBitmap>, s
         val iconSize = (rowH - 16.dp - 6.dp - nameH).coerceIn(20.dp, 34.dp)
         // Home shows the first page of keys; the PC knows each key by its place among all of them.
         val keys = apps.withIndex().filter { it.value.page == "main" }.take(if (showAll) slots - 1 else slots)
-            .map { (i, a) -> a to { if (!editing) send("launch", mapOf("index" to i)) } } +
-            (if (showAll) listOf(LauncherItem("All apps", "key", null, null) to { if (!editing) open("apps") }) else emptyList())
+            .map { (i, a) -> Triple(a, { if (!editing) send("launch", mapOf("index" to i)) }, { if (!editing) send("launch", mapOf("index" to i, "how" to "double")) }) } +
+            (if (showAll) listOf(Triple(LauncherItem("All apps", "key", null, null), { if (!editing) open("apps") }, {})) else emptyList())
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(S.gap)) {
             keys.chunked(perRow).forEach { row ->
                 Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(S.gap)) {
-                    row.forEach { (item, go) ->
-                        AppKey(item, item.icon?.let { icons[it] }, go, Modifier.weight(1f).fillMaxHeight(), iconSize = iconSize)
+                    row.forEach { (item, go, twice) ->
+                        AppKey(item, item.icon?.let { icons[it] }, go, Modifier.weight(1f).fillMaxHeight(), iconSize = iconSize,
+                            onDouble = twice.takeIf { !editing && item.own?.double?.isNotEmpty() == true })
                     }
                     repeat(perRow - row.size) { Spacer(Modifier.weight(1f)) }
                 }

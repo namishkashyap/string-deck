@@ -61,6 +61,8 @@ class MainActivity : ComponentActivity() {
                 if (uri != null) vm.sendFiles(listOf(uri))
                 else intent.getStringExtra(Intent.EXTRA_TEXT)?.let(vm::shareText)
             }
+            // String Deck on the PC, over the cable (its Extras page, USB cable). The app asks before it uses it.
+            "dev.stringdeck.USB" -> vm.askUsb(intent.getStringExtra("pc") ?: "", intent.getIntExtra("port", 8765), intent.getStringExtra("key") ?: "")
             Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { vm.sendFiles(it) }
         }
         intent.action = null

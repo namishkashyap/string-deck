@@ -89,7 +89,10 @@ data class Welcome(
 data class LauncherItem(
     val name: String, val kind: String, val icon: String?, val action: String?,
     val page: String = "main", val glyph: String? = null, val color: String? = null, val on: Boolean? = null, val own: OwnKey? = null,
-)
+) {
+    /** The name of its own picture on the PC, when it has one in place of an icon. */
+    val pic: String? get() = icon?.takeIf { it.startsWith("pic:") }?.drop(4)
+}
 
 data class InstalledApp(val name: String, val id: String)
 
