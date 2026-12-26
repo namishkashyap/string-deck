@@ -2,7 +2,7 @@
 
 **Your Android phone, a live deck for your Windows PC.**
 
-Stand an Android phone in landscape next to your PC and it becomes a deck for it: live stats, your apps with
+Stand an Android phone or tablet next to your PC, sideways or upright, and it becomes a deck for it: live stats, your apps with
 their real icons, media and power controls, a voice assistant, the PC's own screen, and a timer that tracks
 your hours. There is a native Android app, a small Python agent on the PC, and a Windows app to set it all up.
 
@@ -14,6 +14,19 @@ leaves your network.
 
 ## What's new
 
+- **Pages that follow your app:** tie a page of keys to a program, and the phone shows it while that program is in front on the PC. *Add key > Pages for your apps* has ready-made ones for Blender, Photoshop and more.
+- **Mixer:** the volume of each app on the PC, and which speakers or headphones play.
+- **History and alerts:** the last hour or day of heat, load and memory, and an alert on the phone when something stays too high. It can also tell you when a **render or export** has finished, in Blender, After Effects, Resolve, Substance and others.
+- **PC notifications on the phone:** off until you turn them on, and you choose which apps.
+- **Rules:** "when this happens, do that", for example mute the PC when a call starts. Built from the same steps as your own keys.
+- **Soundboard:** put sounds in a folder on the PC and play them from the phone or from a key.
+- **Focus for real invoices:** add or correct time by hand, set your own block lengths, a long break and a daily goal, take out time you were away from the PC, and make the invoice as a PDF.
+- **Files from the PC to the phone:** drop them on the Windows app's **Extras** page, or right-click a file > Send to > String Deck.
+- **Upright and tablets:** More > **Direction** sets sideways, upright or turning with the phone. Every page fits both.
+- **In a browser, so on an iPhone too:** open `http://<your PC's address>:8765` and type the pairing code. It has the stats, sound, what's playing and all your keys.
+- **Twitch chat:** read any channel's chat on the phone, with subs, raids and bits standing out. No sign-in.
+- **Smart home and more in your keys:** switch lights and scenes of Home Assistant, call a web address, or run an [add-on](#add-ons) you wrote.
+- **Frames per second:** Home shows the game's FPS while MSI Afterburner (RTSS) runs.
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
 - **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons and a colour, a second tap (an on/off key) and a job for holding it. Sort keys into pages and swipe between them.
 - **Save and share your keys:** all keys and pages go into one file in *Downloads\String Deck\Layouts*. Before you use a file someone sent you, the phone lists everything its keys open or type, and your current keys are saved first. Keys are stored as plain text, so keep passwords out of them.
@@ -35,6 +48,14 @@ leaves your network.
 - **The PC's screen on the phone (test build):** live, about 50 ms behind, with touch, trackpad and keyboard.
 
 <table>
+<tr>
+<td width="50%"><img src="docs/screenshots/history.png" alt="History page with graphs of the last hour"><br><sub>History: the last hour or day, and alerts when it stays too high</sub></td>
+<td width="50%"><img src="docs/screenshots/invoice.png" alt="Making an invoice from tracked hours"><br><sub>Focus turns the hours into an invoice</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/upright.png" alt="Home, History and Mixer upright"><br><sub>Upright: the same deck in one hand</sub></td>
+<td width="50%"><img src="docs/screenshots/packs.png" alt="Ready-made key pages for apps"><br><sub>Ready-made pages that show up with their app</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/stream-live.png" alt="Stream page: the live picture, scenes and buttons"><br><sub>Stream: what viewers see, your scenes and the live buttons</sub></td>
 <td width="50%"><img src="docs/screenshots/stream-graphics.png" alt="Stream graphics: cards, panels and effects"><br><sub>Graphics: cards, panels and effects on the picture</sub></td>
@@ -63,12 +84,15 @@ Keep track of the work you do and what to bill for it. Focus puts a timer on the
 logs every session and turns the hours into a CSV you can invoice from.
 
 - Add clients or projects, each with an hourly rate and a currency.
-- Count up, or pick a 25, 50 or 90-minute block with a progress ring. Pause, stop, or take a 5-minute break.
+- Count up, or pick a block with a progress ring. Set your own lengths, breaks, a long break and a daily goal. Pause or stop any time.
+- Forgot to start it? Add the time by hand, or correct a session.
+- Left the PC while the clock ran? Focus notices and offers to take that time out. A call counts as work.
 - Go full screen: black, with the time as big as the phone allows. Pause, End (hold) and Leave are small buttons in the corner. It can turn on the phone's Do Not Disturb
   while you work (Android asks you once to allow it).
 - The running timer shows in the top bar on every page, and keeps going if the app is closed.
 - See today's time, a 7-day bar chart, and hours and earnings per project.
 - Delete a session you didn't mean to log, with Undo.
+- Make an invoice from the hours: pick the client and the dates, one line per day, per task or in total, with tax. It becomes a PDF on the phone or the PC.
 - Send the whole log to the PC as a CSV (Project, Date, Start, End, Hours, Rate, Amount). It lands in
   `Downloads\String Deck`. Everything else stays on the phone.
 
@@ -82,18 +106,19 @@ logs every session and turns the hours into a CSV you can invoice from.
 
 The graphics are a transparent web page that only this PC can open (`http://127.0.0.1:8767/`), so they also work in any
 streaming app with a browser source. **Clips** uses OBS's replay buffer: turn it on in OBS under Settings > Output.
-Chat, alerts and stream markers need a sign-in to Twitch or YouTube and aren't here yet.
+More > **Twitch chat** shows a channel's chat to read. Changing the title, stream markers, Twitch's own clips and YouTube chat
+need a sign-in and aren't here yet.
 
 ## What's in it
 
-- **Native Android app** (Kotlin, Jetpack Compose). Full screen, landscape, always on, built for OLED.
+- **Native Android app** (Kotlin, Jetpack Compose). Full screen, sideways or upright, always on, built for OLED.
   Home is a bento grid of tiles: hold one and drag it somewhere else, or drag its corner to make it bigger.
 - **Windows app** (WinUI 3, Fluent 2) to set everything up and style the deck: theme, colours, background,
   corners, type, the menu style, your apps, pages and screen behaviour. Arrange the phone's Home by dragging its
   tiles around a live preview, and your phone changes as you drag.
 - **Small PC agent** (Python) that reads the sensors and runs the controls.
 - Open any app on the PC with one tap, like a Stream Deck. Copy text between phone and PC, send files from the
-  phone, see the other PCs on your network and wake them. Lock, sleep, change the volume, control what's
+  phone and back, see the other PCs on your network and wake them. Lock, sleep, change the volume, control what's
   playing, dim the screen or end processes.
 - Nothing leaves your network. The phone has to be paired with a 6-digit code before it can do anything,
   and only the app on the PC itself can change settings.
@@ -141,6 +166,7 @@ list and choose **Yes** in the question that appears on the PC, or enter the pai
 | Layout | A drag-and-drop designer for Home: drag tiles to move them, drag a corner to resize, × to remove, add tiles (big reading, CPU, GPU, memory, disk, network, battery, volume, up time, this PC, a slim strip of every reading, sound and brightness for the PC and the phone, meeting buttons, clock, apps, buttons, now playing), grid size. Also what the big reading shows, number or dial, history graph, the buttons tile, keys in a row, pages, menu style (side bar, slim side bar, floating pill, tabs along the top), menu side, clock, spacing |
 | Apps | The phone's app keys as a grid: drag a key to reorder, click it to rename it or change what it opens, × to remove. Search the apps installed on this PC (Store apps too), add shortcut keys (screen record, snip, screenshot, task view, Game Bar, emoji…) or any file, folder or link. Keys you made on the phone show here too, to move, rename or remove |
 | Screen and connection | Update speed (up to 4 a second), °C or °F, warm and hot limits, dim timeout, burn-in protection, clipboard to the phone, start the agent with Windows |
+| Extras | Send files to the phone (or drop them on the page), Explorer's "Send to", the browser version's address, Home Assistant, the Twitch channel, add-ons |
 
 Every change is saved and reaches the phone at once. There is no Save button.
 
@@ -157,6 +183,10 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Stream | The picture viewers get with time, bitrate and dropped frames; your OBS scenes as live pictures; the sound sources and what's in the scene | Switch scenes, go live and end (hold), record, clips, OBS's virtual camera, mute, volume, show and hide sources, graphics and effects, edit their text |
 | Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, one-finger scroll, pinch to zoom in the PC's app, three fingers to zoom the picture, hold for right-click, hold and move to drag, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
+| More › Mixer, Sounds | Every app that makes sound with its volume; the speakers; your sound files | Volume and mute per app, choose the speakers, play and stop sounds |
+| More › History, Notifications, Rules | The last hour or day of the readings; the PC's notifications from the apps you chose; your rules | Set alerts, dismiss, make and try rules |
+| More › Files | Files sent from the PC | Save to the phone, open, share |
+| More › Smart home, Twitch chat | Home Assistant's lights, switches, blinds and scenes; a channel's chat | Tap to switch; pick the channel |
 | More › Processes | Busiest processes | End task (hold to confirm) |
 | Phone's media controls | The PC's track in the notification shade and on the lock screen, with art | Play, pause, skip and seek from there or with headphone buttons |
 | More › PCs | This PC's model, Windows version, processor, graphics, memory, address, latency; other PCs on the network | Switch PC, pair a new one, Wake-on-LAN |
@@ -167,6 +197,27 @@ Every change is saved and reaches the phone at once. There is no Save button.
 **Clipboard and privacy:** the agent keeps the last 20 texts you copied, in memory only, and sends them to your
 paired phone and nowhere else. Copies that password managers mark as private are never sent. Turn it off,
 or let the phone copy each one straight away, under *Screen and connection*.
+
+**Browser version:** the page comes from your PC over plain `http`, like everything on your home network, so use it only on a
+network you trust.
+
+## Add-ons
+
+An add-on is one Python file that gives your keys something new to do. In the Windows app open **Extras > Open folder**, save a file
+there, tap **Look again** and switch it on:
+
+```python
+NAME = "Studio lights"
+
+def warm():
+    ...                      # anything Python can do
+    return "Warm light on"   # shows on the phone
+
+ACTIONS = {"Warm light": warm}
+```
+
+Then pick **Add-on** as a step in the key editor. An add-on can do anything you can do on your PC, so none runs until you switch it on
+there, and a file that changes is off again until you switch it back on.
 
 ## Build it yourself
 
@@ -213,11 +264,9 @@ commands are matched by [agent/stringdeck/assistant.py](agent/stringdeck/assista
 
 ## Roadmap
 
-- Twitch and YouTube chat, alerts and markers on the Stream page
-- Home-screen widget and alerts ("CPU over 90 °C")
-- Per-app volume and folders of keys
+- Twitch title, markers and clips, and YouTube chat (they need a sign-in)
+- Home-screen widget
 - "Play on PC" for links and phone videos, and watching PC videos on the phone
-- Profiles that switch keys with the app in front on the PC
 - Linux and macOS agents
 
 ## License
