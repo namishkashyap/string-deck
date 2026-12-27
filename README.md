@@ -10,7 +10,65 @@ It's made for people who work at a desk: designers, 3D artists, developers and f
 Wi-Fi, the USB cable or [Tailscale](https://tailscale.com). The phone pairs with a 6-digit code, and nothing
 leaves your network.
 
-![Home: PC stats and your apps, arranged the way you work](docs/screenshots/home.png)
+## Download
+
+You need both parts: the app for your PC and the app for your phone, in the same version.
+
+| | Windows PC (10 or 11) | Android phone or tablet (8 or later) | |
+|---|---|---|---|
+| **Stable 0.7.0**<br>finished and tested | **[Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.0/StringDeck-Setup-0.7.0.exe)** | **[Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.0/string-deck-0.7.0.apk)** | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.7.0) |
+| **Beta 0.7.1-beta.4**<br>newest features, may have bugs | **[Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1-beta.4/StringDeck-Setup-0.7.1-beta.4.exe)** | **[Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1-beta.4/string-deck-0.7.1-beta.4.apk)** | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.7.1-beta.4) |
+
+1. Run the `.exe` on the PC. It isn't signed, so Windows may show "Windows protected your PC": choose *More info > Run anyway*.
+2. Open the `.apk` on the phone. Android asks once to allow installs from your browser.
+3. Open String Deck on both, on the same Wi-Fi. The phone finds the PC: tap it and choose *Yes* on the PC.
+
+After that the phone tells you about new versions. In the Beta you also choose there, under **More > Updates**, which kind you get.
+Much of what's new below is in the Beta only for now: your own keys, folders and sliders, rules, the mixer, history and alerts,
+invoices, widgets and more. Stable 0.7.0 has Home, Apps, Focus, Stream, calls, the assistant and the PC's screen.
+
+![Home: PC stats, sound, the call, music and your apps](docs/screenshots/home.png)
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/apps.png" alt="Apps page with a folder, sliders and a lit key"><br><sub>Apps: open apps and press your own keys. Sliders, folders and keys that light up sit among them</sub></td>
+<td width="50%"><img src="docs/screenshots/folder.png" alt="A folder of render keys"><br><sub>A folder: a key that opens more keys</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/key-editor.png" alt="Key editor with an If step"><br><sub>The key editor: one tap can run many steps, and decide with <i>If</i></sub></td>
+<td width="50%"><img src="docs/screenshots/packs.png" alt="Ready-made key pages for apps"><br><sub>Ready-made pages that show up with their app</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/claude.png" alt="Claude Code asking to run a command"><br><sub>Claude Code asks, you answer on the phone</sub></td>
+<td width="50%"><img src="docs/screenshots/widgets.png" alt="Two home screen widgets: PC stats and keys"><br><sub>Widgets for the phone's home screen</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/stream-live.png" alt="Stream page: the live picture, scenes and buttons"><br><sub>Stream: what viewers see, your scenes and the live buttons</sub></td>
+<td width="50%"><img src="docs/screenshots/stream-graphics.png" alt="Stream graphics: cards, panels and effects"><br><sub>Graphics: cards, panels and effects on the picture</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/focus.png" alt="Focus timer beside the week's hours and earnings"><br><sub>Focus: a block running beside the last 7 days' hours and earnings</sub></td>
+<td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: the time across the whole phone</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/invoice.png" alt="Making an invoice from tracked hours"><br><sub>Focus turns the hours into an invoice</sub></td>
+<td width="50%"><img src="docs/screenshots/history.png" alt="History page with graphs of the last hour"><br><sub>History: the last hour or day, and alerts when it stays too high</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/mixer.png" alt="Mixer with a slider for each app"><br><sub>Mixer: the volume of each app, and where the sound plays</sub></td>
+<td width="50%"><img src="docs/screenshots/rules.png" alt="Rules page"><br><sub>Rules: when this happens, do that</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with flowing strings"><br><sub>Under Home: a big clock over slow strings, with PC stats</sub></td>
+<td width="50%"><img src="docs/screenshots/strings.png" alt="String wallpaper settings"><br><sub>Shuffle for a new string pattern, then pick its colours</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/upright.png" alt="Home, Apps and History upright"><br><sub>Upright: the same deck in one hand</sub></td>
+<td width="50%"><img src="docs/screenshots/windows-layout.png" alt="Windows app: Layout designer"><br><sub>The Windows app: drag the phone's Home tiles around a live preview</sub></td>
+</tr>
+</table>
 
 ## What's new
 
@@ -54,40 +112,6 @@ leaves your network.
 - **Voice assistant:** talk or type to control the PC. It runs offline, answers out loud and can undo. No cloud, no API key.
 - **The PC's screen on the phone (test build):** live, about 50 ms behind, with touch, trackpad and keyboard.
 
-<table>
-<tr>
-<td width="50%"><img src="docs/screenshots/history.png" alt="History page with graphs of the last hour"><br><sub>History: the last hour or day, and alerts when it stays too high</sub></td>
-<td width="50%"><img src="docs/screenshots/invoice.png" alt="Making an invoice from tracked hours"><br><sub>Focus turns the hours into an invoice</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/upright.png" alt="Home, History and Mixer upright"><br><sub>Upright: the same deck in one hand</sub></td>
-<td width="50%"><img src="docs/screenshots/packs.png" alt="Ready-made key pages for apps"><br><sub>Ready-made pages that show up with their app</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/stream-live.png" alt="Stream page: the live picture, scenes and buttons"><br><sub>Stream: what viewers see, your scenes and the live buttons</sub></td>
-<td width="50%"><img src="docs/screenshots/stream-graphics.png" alt="Stream graphics: cards, panels and effects"><br><sub>Graphics: cards, panels and effects on the picture</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/focus.png" alt="Focus timer beside the week's hours and earnings"><br><sub>Focus: a block running beside the last 7 days' hours and earnings</sub></td>
-<td width="50%"><img src="docs/screenshots/focus-screen.png" alt="Full-screen focus view"><br><sub>The focus view: the time across the whole phone, with small Pause, End and Leave buttons</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/ambient.png" alt="The page under Home with flowing strings"><br><sub>Under Home: a big clock over slow strings, with PC stats</sub></td>
-<td width="50%"><img src="docs/screenshots/strings.png" alt="String wallpaper colours and background"><br><sub>Shuffle for a new string pattern, then pick its colours and background</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/apps.png" alt="Apps page"><br><sub>Apps: open PC apps and shortcut keys with one tap</sub></td>
-<td width="50%"><img src="docs/screenshots/windows-layout.png" alt="Windows app: Layout designer"><br><sub>The Windows app: drag the phone's Home tiles around a live preview</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/own-keys.png" alt="Keys with colours on two pages"><br><sub>Your own keys: colours, on/off keys that light up, and pages to swipe between</sub></td>
-<td width="50%"><img src="docs/screenshots/key-editor.png" alt="Key editor with a list of steps"><br><sub>The key editor: steps for a tap, a double tap, a hold and an on/off key</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/share-qr.png" alt="A page of keys as a QR code"><br><sub>A page of keys as a QR code, with everything the keys open and type</sub></td>
-<td width="50%"></td>
-</tr>
-</table>
 
 ## Focus: time tracking for freelancers
 
@@ -138,7 +162,7 @@ need a sign-in and aren't here yet.
 
 ### 1. On the PC (Windows 10 version 2004 or later, 64-bit)
 
-Download `StringDeck-Setup-<version>.exe` from [Releases](../../releases) and run it. It installs for your user
+Download `StringDeck-Setup-<version>.exe` from [Download](#download) above and run it. It installs for your user
 only (no admin prompt) and brings the agent with its own Python, so nothing else is needed. String Deck then runs
 the agent in the background, and its **Overview** shows the pairing code and the PC's address.
 When Windows Firewall asks, allow **private networks** so the phone can reach the PC over Wi-Fi.
@@ -159,7 +183,7 @@ Without it, the dock shows CPU load instead, plus GPU temperature on NVIDIA card
 
 ### 2. On the phone
 
-Install the APK from [Releases](../../releases) (or build it, below), open **String Deck**, pick your PC from the
+Install the APK from [Download](#download) (or build it, below), open **String Deck**, pick your PC from the
 list and choose **Yes** in the question that appears on the PC, or enter the pairing code.
 
 **Over USB instead of Wi-Fi:** switch on USB debugging on the phone, then in the Windows app go to Extras and switch on
@@ -243,7 +267,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 
 To send an update to phones: raise `versionCode` and `versionName` in `android/app/build.gradle.kts`, then publish a
 GitHub release tagged `v<versionName>` with the APK attached. Sign it with the same key as the last release, or Android
-won't install it over the old app. Drafts and pre-releases are not offered.
+won't install it over the old app. Pre-releases are offered only to phones set to Beta, drafts to none. Then change the versions in
+[Download](#download).
 
 **Windows app** (.NET 10 SDK; no Visual Studio needed):
 
