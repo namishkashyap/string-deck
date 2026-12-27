@@ -67,7 +67,7 @@ from .assistant import Assistant
 from .extras import FEATURES, Extras
 from .sensors import SensorThread, Stats
 
-VERSION = "0.7.1-beta.4"
+VERSION = "0.7.1"
 ADMIN_ACTIONS = {"set_dock", "apply_preset", "reset_dock", "get_apps", "set_apps", "new_pair_code", "get_presets", "quit_agent", "send_files", "home_set", "plugin_set", "usb", "usb_set", "claude", "claude_set"}
 REFRESHES_STATE = {"volume", "toggle_mute", "mute", "vol_up", "vol_down", "brightness"}
 INBOX = Path(os.environ.get("STRINGDECK_INBOX", Path.home() / "Downloads" / "String Deck"))
