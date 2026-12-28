@@ -562,6 +562,7 @@ class Studio:
         self._queue, self._have = [], threading.Event()
         self._making = None         # (id, process)
         self._loaded = False
+        self._quitting = False
         self._aspects = {}
 
     # ----- telling the phones
@@ -979,7 +980,7 @@ class Studio:
         while True:
             self._have.wait()
             self._have.clear()
-            while self._queue:
+            while self._queue and not self._quitting:
                 if self.what in ("countdown", "recording", "paused"):   # the take being filmed comes first
                     time.sleep(1)
                     continue
@@ -1008,6 +1009,8 @@ class Studio:
                 (x["place"] / name).unlink(missing_ok=True)
             t.pop("failed", None)
         except Exception as e:
+            if self._quitting:
+                return
             t["failed"] = f"{e}"[:200]
         self._making, x["progress"] = None, None
         if x["place"].is_dir() and tid in self._takes:
@@ -1052,6 +1055,7 @@ class Studio:
 
     def quit(self):
         """The agent is closing: end a running take properly, so it can be made into videos next time."""
+        self._quitting = True       # videos not made yet are made the next time
         self._cancel.set()
         if self.what in ("recording", "paused"):
             self.stop()
