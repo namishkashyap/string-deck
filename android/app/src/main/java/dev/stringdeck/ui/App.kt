@@ -75,6 +75,7 @@ import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VideoCameraFront
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -128,6 +129,7 @@ enum class Dest(val id: String, val label: String, val icon: ImageVector) {
 enum class MoreSection(val id: String, val label: String, val icon: ImageVector) {
     /** Not a page: it switches the app to the stream-only deck. The top tabs have their own tile for it. */
     Stream("stream", "Stream only", Icons.Outlined.CellTower),
+    Studio("studio", "Studio", Icons.Outlined.VideoCameraFront),
     Mixer("mixer", "Mixer", Icons.Outlined.GraphicEq),
     Sounds("sounds", "Sounds", Icons.Outlined.LibraryMusic),
     Past("history", "History", Icons.Outlined.Timeline),
@@ -270,7 +272,9 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
     LifecycleResumeEffect(onStream) { vm.watchStream(onStream); onPauseOrDispose { vm.watchStream(false) } }
     val onAir = onStream && (stream.live || stream.rec)
     LaunchedEffect(focus.fullScreen, onAir) { dimmer.hold = focus.fullScreen || onAir; if (focus.fullScreen) dimmer.wake() }
-    LaunchedEffect(dest, onAir, streamOnly) { dimmer.holdSaver = dest == Dest.Screen && !streamOnly || onAir }
+    // While the Studio page films, the phone is the remote: it stays lit.
+    val filming = dest == Dest.More && section == MoreSection.Studio && !streamOnly && more.studio.on
+    LaunchedEffect(dest, onAir, streamOnly, filming) { dimmer.holdSaver = dest == Dest.Screen && !streamOnly || onAir || filming }
     LaunchedEffect(focus.fullScreen, focus.running, focus.silence) { focus.quiet(focus.fullScreen && focus.running && focus.silence) }
     LaunchedEffect(Unit) { while (true) { delay(10_000); dimmer.check() } }
     // A newer release on GitHub? Looks when the app opens, then every 6 hours.
@@ -344,6 +348,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             // With the top tabs the More menu picks the section, so the page needs no chips of its own.
                             Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { if (it == MoreSection.Stream) only(true) else moreId = it.id }) { s ->
                                 when (s) {
+                                    MoreSection.Studio -> StudioScreen(more, live, send)
                                     MoreSection.Mixer -> MixerScreen(more, icons, live, send)
                                     MoreSection.Sounds -> SoundsScreen(more, live, send, vm::sendSounds)
                                     MoreSection.Past -> PastScreen(more, live, send, vm::ask)

@@ -122,7 +122,7 @@ enum class StreamTab(val label: String, val icon: ImageVector) {
 }
 
 /** The red of "on air", the same on every theme: it has to mean one thing. */
-private val OnAir = Color(0xFFD9304A)
+internal val OnAir = Color(0xFFD9304A)
 
 internal fun hms(s: Int): String =
     if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

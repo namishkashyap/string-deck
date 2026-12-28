@@ -89,6 +89,7 @@ After that the phone tells you about new versions. Choose Stable or Beta there, 
 - **Smart home and more in your keys:** switch lights and scenes of Home Assistant, call a web address, or run an [add-on](#add-ons) you wrote.
 - **Frames per second:** Home shows the game's FPS while MSI Afterburner (RTSS) runs.
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
+- **Studio:** record yourself and your screen, and get a wide (16:9) and a vertical (9:16) video from the same take. Switch between Camera, Present (screen and you) and Screen while you talk, pause, and send the finished video to the phone. See [Studio](#studio).
 - **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons or your own picture or GIF, and a colour. Besides the tap it can have a double tap, a hold and on/off steps (the next tap does something else). Sort keys into pages and swipe between them.
 - **Share keys by QR code:** hold a key to arrange, then share the page or one key. Another phone scans it (Add key > *Scan keys*), reads what the keys open and type, and adds them beside its own. Pictures don't travel in the code; a saved layout file carries them.
 - **USB cable in one switch:** in the Windows app, Extras > *Connect the phone by USB cable*. The phone asks once, and after that it connects whenever you plug it in.
@@ -128,6 +129,21 @@ logs every session and turns the hours into a CSV you can invoice from.
 - Make an invoice from the hours: pick the client and the dates, one line per day, per task or in total, with tax. It becomes a PDF on the phone or the PC.
 - Send the whole log to the PC as a CSV (Project, Date, Start, End, Hours, Rate, Amount). It lands in
   `Downloads\String Deck`. Everything else stays on the phone.
+
+## Studio
+
+More > **Studio** makes the phone the remote for recordings on the PC. It needs [ffmpeg](https://ffmpeg.org) there
+(`winget install Gyan.FFmpeg`), nothing else.
+
+1. **Camera on** shows both videos as they will look. **Set up** picks the camera, the microphone, a screen or one window,
+   which videos to make, the countdown, the background and where you sit in the camera's picture.
+2. **Record**, and switch between **Camera**, **Present** and **Screen** while you talk. **Pause** leaves a part out.
+3. **Stop**: the PC makes the videos by itself. **Takes** plays them on the PC, sends one to the phone, renames or deletes it.
+
+Everything is in the PC's Videos folder, under String Deck. The camera, the screen and the microphone are kept as separate files
+beside the videos (in `parts`), so **Make again** can use another background or place of the face later. Expect roughly 10 to 20 GB an hour.
+The camera and the microphone are on only during the preview and a take; the preview ends 20 seconds after the phone leaves the page.
+The sound of the PC itself isn't recorded, only the microphone.
 
 ## Streaming
 
@@ -215,6 +231,7 @@ Every change is saved and reaches the phone at once. There is no Save button.
 | Controls | Now playing: what any app on the PC is playing (Spotify, YouTube in a browser, VLC…) with album art and a live scrubber; volume, brightness | Play, pause, skip, ±10 s, drag to seek, switch between apps; open apps, lock, sleep, restart and shut down (hold to confirm, 10 s to cancel) |
 | Focus | A timer and time log for your work: today, the last 7 days, hours and earnings per project | Pick a project and a length, start, pause, stop, break, full screen with Do Not Disturb, delete with Undo, send the log to the PC as a CSV |
 | Stream | The picture viewers get with time, bitrate and dropped frames; your OBS scenes as live pictures; the sound sources and what's in the scene | Switch scenes, go live and end (hold), record, clips, OBS's virtual camera, mute, volume, show and hide sources, graphics and effects, edit their text |
+| Studio | Both videos live, how loud the microphone is, the length of the take, your takes | Camera on and off, record, stop, pause, discard (hold), switch the view, set up, play, send to the phone, rename, make again, delete (hold) |
 | Screen (test build) | A PC monitor, live (about 50 ms behind, ~50 fps on Wi-Fi) | Tap or trackpad mouse, one-finger scroll, pinch to zoom in the PC's app, three fingers to zoom the picture, hold for right-click, hold and move to drag, typing, shortcut keys; needs ffmpeg 7.1+ on the PC. See [docs/SCREEN-TEST.md](docs/SCREEN-TEST.md) |
 | Clipboard | What you copied on the PC, newest first | Copy it to the phone, send the phone's clipboard or typed text to the PC (and paste it there), send files and photos |
 | More › Mixer, Sounds | Every app that makes sound with its volume; the speakers; your sound files | Volume and mute per app, choose the speakers, play and stop sounds |

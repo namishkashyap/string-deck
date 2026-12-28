@@ -11,6 +11,7 @@ import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -127,6 +128,12 @@ class More(context: Context) {
     var chat by mutableStateOf(Chat())
     var levels by mutableStateOf<Map<String, Level>>(emptyMap())
     var claude by mutableStateOf<List<ClaudeAsk>>(emptyList())
+    var studio by mutableStateOf(StudioState())
+    var takes by mutableStateOf<List<Take>?>(null)
+    var takePics by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
+    /** The newest picture of the "camera" and the "screen", and how loud the microphone is (0..100). */
+    var studioShots by mutableStateOf<Map<String, ImageBitmap>>(emptyMap())
+    var studioLevel by mutableStateOf(0)
     /** The folder of keys that is open on the Apps page. */
     var folder by mutableStateOf<String?>(null)
     var todo by mutableStateOf<PhoneDo?>(null)
@@ -138,7 +145,7 @@ class More(context: Context) {
 
     fun changeFromHome(on: Boolean) { fromHome = on; prefs.edit().putBoolean("from_home", on).apply() }
 
-    fun left() { mixer = null; levels = emptyMap(); claude = emptyList(); things = emptyList(); homeSet = null; addOns = null; chat = Chat(); front = null; notes = Notes(notes.on, notes.hidden) }
+    fun left() { mixer = null; studio = StudioState(); takes = null; studioShots = emptyMap(); studioLevel = 0; levels = emptyMap(); claude = emptyList(); things = emptyList(); homeSet = null; addOns = null; chat = Chat(); front = null; notes = Notes(notes.on, notes.hidden) }
 
     /** True when the message was one of these. [icon] asks the PC for an app's icon. */
     fun handle(j: JSONObject, icon: (String) -> Unit): Boolean {
@@ -189,6 +196,15 @@ class More(context: Context) {
             }
             "claude" -> claude = j.optJSONArray("asks").each().map { ClaudeAsk(it.optString("id"), it.optString("title"), it.optString("text"), it.optBoolean("whole"), it.optString("where"), it.optInt("left")) }
             "claude_note" -> if (banner?.alert != true) banner = Banner(System.nanoTime(), j.optString("title"), j.optString("text"), null, false, "")
+            "studio" -> {
+                val s = parseStudio(j)
+                if (!s.on) { studioShots = emptyMap(); studioLevel = 0 }
+                studio = s
+            }
+            "studio_shot" -> picture(j)?.let { if (studio.on) studioShots = studioShots + (j.optString("src") to it) }
+            "studio_level" -> studioLevel = j.optInt("level")
+            "studio_takes" -> takes = parseTakes(j)
+            "studio_pic" -> picture(j)?.let { takePics = takePics + (j.optString("id") to it) }
             "file_piece" -> piece?.invoke(j)
             else -> return false
         }

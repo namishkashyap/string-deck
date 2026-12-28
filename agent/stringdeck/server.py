@@ -402,6 +402,7 @@ class Agent:
             return "Muted" if (self.audio.state() or {}).get("muted") else "Unmuted"
         if action == "quit_agent":  # the Windows app is closing and you asked for the agent to stop with it
             def stop():
+                self.more.studio.quit()     # a running take is saved first
                 config_store.withdraw()
                 os._exit(0)
             asyncio.get_running_loop().call_later(0.3, stop)

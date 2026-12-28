@@ -13,9 +13,11 @@ client -> plugins -> {"type":"plugins","items"}, plugin_run{file, action}; admin
 client -> chat_watch{on}, chat_set{channel}; agent -> {"type":"chat","channel","state","items"}, {"type":"chat_line"} (see twitch.py)
 client -> levels_watch{on}, slide{id, level}, slide_tap{id}; agent -> {"type":"levels","items":{slider's id: {"level","on"}}} (keys.py's sliders)
 client -> claude_answer{id, allow}; agent -> {"type":"claude","on","asks"}, {"type":"claude_note","title","text"}; admin -> claude, claude_set{on} (see claude.py)
+client -> studio_watch{on}, studio{do, ...}; agent -> {"type":"studio"}, {"type":"studio_takes"}, "studio_pic", "studio_shot", "studio_level" (see studio.py)
 client -> files, file_piece{id, offset}, file_forget{id}; admin -> send_files{paths}; agent -> {"type":"files"}, {"type":"file_offer"}
 """
 import asyncio
+import base64
 import json
 import os
 import secrets
@@ -25,9 +27,9 @@ from pathlib import Path
 from . import apps as launcher
 from . import config as config_store
 from . import keys as own_keys
-from . import claude, front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, twitch
+from . import claude, front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, studio, twitch
 
-FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat", "double", "pics", "share", "folders", "sliders", "if", "claude"]
+FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat", "double", "pics", "share", "folders", "sliders", "if", "claude", "studio"]
 PLUGINS = Path(os.environ.get("STRINGDECK_PLUGINS") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "StringDeck" / "plugins")
 
 
@@ -60,6 +62,10 @@ class Extras:
         self._home_asked, self._home_busy, self._home_set, self._home_todo = -9.0, False, {}, {}
         self.claude = claude.Claude(self.cfg, self._save, self._can_answer, lambda: self._all(self.claude.message()),
                                     lambda title, text: self._all({"type": "claude_note", "title": title, "text": text}))
+        self.studio = studio.Studio(self.cfg.get("studio"), self._save_studio, self._soon(self._studio_changed), self._soon(self._takes_changed),
+                                    self._soon(lambda src, jpg: self._to("studio", studio.shot_text(src, jpg))),
+                                    self._soon(lambda n: self._to("studio", {"type": "studio_level", "level": n})))
+        self._pics = set()      # the takes whose picture was sent, for the phones on the page now
         self.watching = {}      # "mixer" -> the clients looking at it
         self._sampled = 0.0
         self._behind = None     # the app that was in front before
@@ -82,11 +88,12 @@ class Extras:
     def _all(self, msg: dict):
         self.agent._send_all(json.dumps(msg), "dock")
 
-    def _to(self, what: str, msg: dict):
-        for r in msg.get("apps", []):
+    def _to(self, what: str, msg):
+        """[msg] goes to the phones looking at that page; a text is sent as it is."""
+        for r in msg.get("apps", []) if isinstance(msg, dict) else []:
             if r.get("icon"):
                 self.icons.add(r["icon"])
-        text = json.dumps(msg)
+        text = json.dumps(msg) if isinstance(msg, dict) else msg
         for c in list(self.watching.get(what, ())):
             self.agent.broadcast([c.ws], text)
 
@@ -107,6 +114,7 @@ class Extras:
         apps = self.watching.get("levels") and any(a["slider"]["what"] == "app" for a in self._sliders())
         (self.mixer.wanted.set if self.watching.get("mixer") or apps else self.mixer.wanted.clear)()
         self.chat.follow(self.cfg["chat"], bool(self.watching.get("chat")))
+        self.studio.watched = len(self.watching.get("studio") or ())
 
     def joined(self, client):
         self._settle_notes()
@@ -567,3 +575,65 @@ class Extras:
         if not any(c.role == "dock" for c in self.agent.clients.values()):
             return "Waiting for a phone to connect"
         return f"Sent {items[0]['name']} to the phone" if len(items) == 1 else f"Sent {len(items)} files to the phone"
+
+    # ---------- studio
+
+    def _save_studio(self, settings):
+        self.cfg["studio"] = dict(settings)
+        self.loop.call_soon_threadsafe(self._save)
+
+    def _studio_changed(self):
+        self._to("studio", {"type": "studio", **self.studio.state()})
+
+    def _takes_changed(self):
+        asyncio.ensure_future(self._send_takes())
+
+    async def _send_takes(self):
+        if not self.watching.get("studio"):
+            return
+        items = await self.loop.run_in_executor(None, self.studio.takes)
+        self._to("studio", {"type": "studio_takes", "items": items})
+        for t in items:
+            if t["files"] and t["progress"] is None and t["id"] not in self._pics:
+                jpg = await self.loop.run_in_executor(None, self.studio.picture, t["id"])
+                if jpg:
+                    self._pics.add(t["id"])
+                    self._to("studio", {"type": "studio_pic", "id": t["id"], "jpg": base64.b64encode(jpg).decode()})
+
+    async def do_studio_watch(self, client, args):
+        group = self.watching.setdefault("studio", set())
+        (group.add if args.get("on") else group.discard)(client)
+        self._settle_watching()
+        if args.get("on"):
+            self._pics.clear()
+            if self.studio.what == "idle":
+                await self.loop.run_in_executor(None, self.studio.look)
+            self._studio_changed()
+            await self._send_takes()
+
+    async def do_studio(self, client, args):
+        s, what, tid = self.studio, str(args.get("do", "")), str(args.get("id", ""))
+        run = lambda fn, *a: self.loop.run_in_executor(None, fn, *a)
+        if what == "view":
+            s.show(str(args.get("name")))
+        elif what == "preview":
+            await run(s.preview, bool(args.get("on")))
+        elif what in ("record", "stop", "cancel", "look"):
+            return await run(getattr(s, what))
+        elif what == "pause":
+            await run(s.pause, bool(args.get("on")))
+        elif what == "set":
+            await run(s.change, args)
+        elif what == "rename":
+            await run(s.rename, tid, str(args.get("name", "")))
+        elif what == "delete":
+            return await run(s.delete, tid)
+        elif what == "open":
+            await run(s.open, tid, str(args.get("what")))
+            return "Opened on the PC"
+        elif what == "send":
+            return await self.do_send_files(client, {"paths": [str(s.file(tid, str(args.get("what"))))]})
+        elif what == "again":
+            await run(s.again, tid)
+        else:
+            raise ValueError("Unknown studio command")
