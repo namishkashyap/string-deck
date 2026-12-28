@@ -17,7 +17,7 @@ You need both parts: the app for your PC and the app for your phone, in the same
 | | Windows PC (10 or 11) | Android phone or tablet (8 or later) | |
 |---|---|---|---|
 | **Stable 0.7.1**<br>finished and tested | **[Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1/StringDeck-Setup-0.7.1.exe)** | **[Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1/string-deck-0.7.1.apk)** | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.7.1) |
-| **Beta**<br>newest features first, may have bugs | No beta is newer than Stable right now | The next one will be on [Releases](https://github.com/namishkashyap/string-deck/releases/) | |
+| **Beta 0.8.0 beta 1**<br>newest features first, may have bugs | [Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.1/StringDeck-Setup-0.8.0-beta.1.exe) | [Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.1/string-deck-0.8.0-beta.1.apk) | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.8.0-beta.1) |
 
 1. Run the `.exe` on the PC. It isn't signed, so Windows may show "Windows protected your PC": choose *More info > Run anyway*.
 2. Open the `.apk` on the phone. Android asks once to allow installs from your browser.
