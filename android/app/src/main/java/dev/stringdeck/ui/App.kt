@@ -1,6 +1,7 @@
 package dev.stringdeck.ui
 
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.KeyboardVoice
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -130,6 +131,7 @@ enum class MoreSection(val id: String, val label: String, val icon: ImageVector)
     /** Not a page: it switches the app to the stream-only deck. The top tabs have their own tile for it. */
     Stream("stream", "Stream only", Icons.Outlined.CellTower),
     Studio("studio", "Studio", Icons.Outlined.VideoCameraFront),
+    Voice("voice", "Voice typing", Icons.Outlined.KeyboardVoice),
     Mixer("mixer", "Mixer", Icons.Outlined.GraphicEq),
     Sounds("sounds", "Sounds", Icons.Outlined.LibraryMusic),
     Past("history", "History", Icons.Outlined.Timeline),
@@ -349,6 +351,7 @@ fun StringDeckApp(vm: DockViewModel, dimmer: Dimmer) {
                             Dest.More -> MoreScreen(if (cfg.layout.navStyle == "tabs") listOf(section) else sections, section, { if (it == MoreSection.Stream) only(true) else moreId = it.id }) { s ->
                                 when (s) {
                                     MoreSection.Studio -> StudioScreen(more, live, send)
+                                    MoreSection.Voice -> VoiceScreen()
                                     MoreSection.Mixer -> MixerScreen(more, icons, live, send)
                                     MoreSection.Sounds -> SoundsScreen(more, live, send, vm::sendSounds)
                                     MoreSection.Past -> PastScreen(more, live, send, vm::ask)

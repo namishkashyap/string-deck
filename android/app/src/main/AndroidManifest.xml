@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- The assistant: speech recognition (asked for on the first tap of the mic). -->
+    <!-- The assistant and voice typing (asked for on the first tap of the mic). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Scanning shared keys (asked for when you tap Scan keys). A phone without a camera can still use the app. -->
     <uses-permission android:name="android.permission.CAMERA" />
@@ -54,6 +54,11 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <!-- Voice typing: a keyboard for every app, once the person switches it on in Android's settings. -->
+        <service android:name=".VoiceKeyboard" android:exported="true" android:label="@string/voice_keyboard_name" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/voice_keyboard" />
+        </service>
         <!-- Widgets for the home screen. -->
         <receiver android:name=".data.KeysWidget" android:exported="false" android:label="@string/widget_keys_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

@@ -27,9 +27,9 @@ from pathlib import Path
 from . import apps as launcher
 from . import config as config_store
 from . import keys as own_keys
-from . import claude, front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, studio, twitch
+from . import claude, front, history, home, jobs, mixer, notify, outbox, packs, plugins, rules, sounds, studio, twitch, voice
 
-FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat", "double", "pics", "share", "folders", "sliders", "if", "claude", "studio"]
+FEATURES = ["follow", "mixer", "history", "notes", "rules", "sounds", "files", "fps", "render", "home", "web", "plugins", "chat", "double", "pics", "share", "folders", "sliders", "if", "claude", "studio", "voice"]
 PLUGINS = Path(os.environ.get("STRINGDECK_PLUGINS") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "StringDeck" / "plugins")
 
 
@@ -65,6 +65,7 @@ class Extras:
         self.studio = studio.Studio(self.cfg.get("studio"), self._save_studio, self._soon(self._studio_changed), self._soon(self._takes_changed),
                                     self._soon(lambda src, jpg: self._to("studio", studio.shot_text(src, jpg))),
                                     self._soon(lambda n: self._to("studio", {"type": "studio_level", "level": n})))
+        self.voice = voice.Voice()
         self._pics = set()      # the takes whose picture was sent, for the phones on the page now
         self.watching = {}      # "mixer" -> the clients looking at it
         self._sampled = 0.0

@@ -230,6 +230,9 @@ class DockViewModel(private val app: Application) : AndroidViewModel(app) {
         more.todo = PhoneDo(System.nanoTime(), "", "apps", saver = false, wake = true, text = null)
     }
 
+    /** A page under More, asked for from outside the app (the voice keyboard's settings). */
+    fun openMore(id: String) { more.todo = PhoneDo(System.nanoTime(), "", id, saver = false, wake = true, text = null) }
+
     fun disconnect(forget: Boolean) {
         wantConnected = false
         retryJob?.cancel()

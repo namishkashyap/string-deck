@@ -35,11 +35,16 @@ class Voice(
         r.cancel()
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            // The assistant understands English only. Without this Google listens in a language of its own choice, such as Hindi.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, english())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, english())
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.packageName)
         })
     }
+
+    private fun english(): String = Locale.getDefault().let { if (it.language == "en" && it.country.isNotEmpty()) it.toLanguageTag() else "en-${it.country.ifEmpty { "US" }}" }
 
     /** Stop listening and use what was heard so far. */
     fun stop() = rec?.stopListening()

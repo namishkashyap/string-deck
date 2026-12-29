@@ -4,4 +4,6 @@
     <string name="widget_keys_about">A page of your keys. A tap does it on the PC.</string>
     <string name="widget_stats_name">PC stats</string>
     <string name="widget_stats_about">How warm and busy the PC is.</string>
+    <string name="voice_keyboard_name">String Deck voice</string>
+    <string name="voice_keyboard_kind">Speak, your PC writes</string>
 </resources>

@@ -90,6 +90,7 @@ After that the phone tells you about new versions. Choose Stable or Beta there, 
 - **Frames per second:** Home shows the game's FPS while MSI Afterburner (RTSS) runs.
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
 - **Studio:** record yourself and your screen, and get a wide (16:9) and a vertical (9:16) video from the same take. Switch between Camera, Present (screen and you) and Screen while you talk, pause, and send the finished video to the phone. See [Studio](#studio).
+- **Voice typing:** a keyboard for any app on the phone. Speak, and the PC writes a clean sentence in the language you spoke, without "um" and with your corrections applied. The speech recognition runs on your PC. See [Voice typing](#voice-typing).
 - **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons or your own picture or GIF, and a colour. Besides the tap it can have a double tap, a hold and on/off steps (the next tap does something else). Sort keys into pages and swipe between them.
 - **Share keys by QR code:** hold a key to arrange, then share the page or one key. Another phone scans it (Add key > *Scan keys*), reads what the keys open and type, and adds them beside its own. Pictures don't travel in the code; a saved layout file carries them.
 - **USB cable in one switch:** in the Windows app, Extras > *Connect the phone by USB cable*. The phone asks once, and after that it connects whenever you plug it in.
@@ -144,6 +145,26 @@ Everything is in the PC's Videos folder, under String Deck. The camera, the scre
 beside the videos (in `parts`), so **Make again** can use another background or place of the face later. Expect roughly 10 to 20 GB an hour.
 The camera and the microphone are on only during the preview and a take; the preview ends 20 seconds after the phone leaves the page.
 The sound of the PC itself isn't recorded, only the microphone.
+
+## Voice typing
+
+**String Deck voice** is a keyboard for the phone with one big microphone. It works in every app, while the PC is on and in reach.
+
+On the PC, once (it needs [Python](https://www.python.org/downloads/); the second line downloads the speech model, about 480 MB):
+
+```powershell
+py -m pip install faster-whisper
+py -c "from faster_whisper import WhisperModel; WhisperModel('small')"
+```
+
+On the phone, open More > **Voice typing**: allow the microphone, switch the keyboard on in Android's settings, and pick the languages you
+speak. The PC only chooses among those. In a text box, change to it with your keyboard's globe or keyboard key.
+
+- **Clean sentences:** "um" and doubled words go, "by Friday, no wait, by Monday" becomes "by Monday", and "First… Second… Third…" becomes a list.
+  These are rules, not an AI that rewrites what you said. Say "new line", "new paragraph" or "scratch that" to do so.
+- **In English** writes English whatever you speak. **Your words** are spelled your way, and **Shortcuts** turn a few words into a whole text.
+- Password boxes refuse the microphone. The sound goes from the phone to your PC and nowhere else, and isn't kept.
+- With the model `large-v3-turbo` on the PC (about 1.6 GB, download it the same way) languages other than English come out better, but slower.
 
 ## Streaming
 

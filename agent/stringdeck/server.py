@@ -403,6 +403,7 @@ class Agent:
         if action == "quit_agent":  # the Windows app is closing and you asked for the agent to stop with it
             def stop():
                 self.more.studio.quit()     # a running take is saved first
+                self.more.voice.helper.quit()
                 config_store.withdraw()
                 os._exit(0)
             asyncio.get_running_loop().call_later(0.3, stop)
@@ -892,6 +893,9 @@ class Agent:
         self._failed.pop(ip, None)
         if hello.get("role") == "screen":
             await self.screen_session(ws, ip)
+            return
+        if hello.get("role") == "voice":    # the phone's keyboard, with its own connection for the sound
+            await self.more.voice.session(ws)
             return
         # Admin (settings) access only from this PC itself.
         role = "admin" if hello.get("role") == "admin" and ip in ("127.0.0.1", "::1") else "widget" if hello.get("role") == "widget" else "dock"
