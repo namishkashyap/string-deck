@@ -229,7 +229,13 @@ class ScreenLink(private val host: String, private val port: Int, private val co
 
     // ---------- input ----------
 
-    fun send(o: JSONObject) { ws?.send(o.toString()) }
+    private val ACTS = setOf("key", "combo", "text", "erase", "click", "button")
+    /** Counts what may move the PC's cursor or change its text: clicks and keys, not pointer moves. */
+    @Volatile var acts = 0; private set
+    fun send(o: JSONObject) {
+        if (o.optString("t") in ACTS) acts++
+        ws?.send(o.toString())
+    }
     fun move(x: Float, y: Float) = send(JSONObject().put("t", "move").put("x", x.toDouble()).put("y", y.toDouble()))
     fun rel(dx: Float, dy: Float) = send(JSONObject().put("t", "rel").put("dx", dx.toDouble()).put("dy", dy.toDouble()))
     fun button(b: String, down: Boolean) = send(JSONObject().put("t", "button").put("b", b).put("down", down))
@@ -243,6 +249,9 @@ class ScreenLink(private val host: String, private val port: Int, private val co
     fun key(k: String) = send(JSONObject().put("t", "key").put("k", k))
     fun combo(vararg keys: String) = send(JSONObject().put("t", "combo").put("keys", JSONArray(keys.toList())))
     fun text(s: String) = send(JSONObject().put("t", "text").put("s", s))
+    /** Spoken words: a new line in them must not send a chat message, so it goes as Shift+Enter. */
+    fun say(s: String) = s.chunked(1500).forEach { send(JSONObject().put("t", "text").put("s", it).put("soft", true)) }
+    fun erase(n: Int) = send(JSONObject().put("t", "erase").put("n", n))
 }
 
 /** Hardware H.264 decoder drawing straight onto a Surface, with Android's low-latency mode when the chip has it. */

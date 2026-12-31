@@ -51,6 +51,8 @@ class VoicePrefs private constructor(ctx: Context) {
     var auto by mutableStateOf(p.getBoolean("auto", false)); private set
     var start by mutableStateOf(p.getBoolean("start", false)); private set
     var back by mutableStateOf(p.getBoolean("back", false)); private set
+    /** On the Screen page: press Enter on the PC after the words, which sends a chat message. */
+    var send by mutableStateOf(p.getBoolean("send", false)); private set
     var words by mutableStateOf(list(p.getString("words", null)) { it.toString() }); private set
     var snippets by mutableStateOf(list(p.getString("snippets", null)) { (it as JSONObject).let { o -> Snippet(o.getString("say"), o.getString("write")) } }); private set
 
@@ -71,6 +73,7 @@ class VoicePrefs private constructor(ctx: Context) {
     fun changeAuto(on: Boolean) { auto = on; p.edit().putBoolean("auto", on).apply() }
     fun changeStart(on: Boolean) { start = on; p.edit().putBoolean("start", on).apply() }
     fun changeBack(on: Boolean) { back = on; p.edit().putBoolean("back", on).apply() }
+    fun changeSend(on: Boolean) { send = on; p.edit().putBoolean("send", on).apply() }
     fun changeWords(new: List<String>) { words = new.take(80); p.edit().putString("words", JSONArray(words).toString()).apply() }
     fun changeSnippets(new: List<Snippet>) {
         snippets = new.take(60)

@@ -1,6 +1,10 @@
 package dev.stringdeck.ui
 
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Swipe
+import dev.stringdeck.data.VoiceLink
+import dev.stringdeck.data.VoicePhase
+import dev.stringdeck.data.VoicePrefs
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalView
@@ -160,6 +164,16 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
     var view by remember { mutableStateOf<Rect?>(null) }   // the picture's place when zoomed in; null = fit
     val ctx = LocalContext.current
     val edit = remember { arrayOfNulls<EditText>(1) }
+    var speakOn by remember { mutableStateOf(false) }
+    val voicePrefs = remember { VoicePrefs.of(appContext) }
+    val spoken = remember(link) { Spoken(link) }
+    val typed by androidx.compose.runtime.rememberUpdatedState(spoken)
+    val voice = remember { VoiceLink(appContext) { typed.write(it, voicePrefs.send) } }
+    DisposableEffect(speakOn) {
+        if (speakOn) voice.connect()
+        onDispose { voice.close() }     // the microphone is never on without the bar in view
+    }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { onPauseOrDispose { voice.cancel() } }
 
     Row(Modifier.fillMaxSize().background(Color.Black)) {
         if (keysOn) KeyColumn(link, Modifier.width(92.dp).fillMaxHeight())
@@ -351,6 +365,7 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
                 !pictured -> Message("Connecting to the PC screen…", null) {}
             }
             if (statsOn) Stats(link, perf, info, Modifier.align(Alignment.TopStart).padding(8.dp))
+            if (speakOn) SpeakBar(voice, spoken, link, voicePrefs, Modifier.align(Alignment.TopCenter).padding(8.dp)) { speakOn = false }
             if (lightOn) BrightnessPanel(light, Modifier.align(Alignment.TopEnd).padding(8.dp))
             if (gesturesOn) GesturePanel(gestures, mode == Pointer.Touch, Modifier.align(Alignment.TopEnd).padding(8.dp)) { gesturesOn = false }
             if (hint && pictured && !gesturesOn && error == null) Text(
@@ -372,6 +387,10 @@ fun ScreenScreen(host: String, port: Int, code: String, light: Brightness, onExi
             }
             Tool(Icons.Outlined.Swipe, "Gestures", on = gesturesOn) { gesturesOn = !gesturesOn; lightOn = false }
             Tool(Icons.Outlined.Keyboard, "Type") { edit[0]?.let { toggleKeyboard(ctx, it) } }
+            Tool(Icons.Outlined.Mic, "Speak", on = speakOn) {
+                lightOn = false; gesturesOn = false
+                if (speakOn && voice.phase == VoicePhase.Listening) voice.stop() else speakOn = !speakOn
+            }
             Tool(Icons.Outlined.ViewSidebar, "Keys", on = keysOn) { keysOn = !keysOn }
             val mons = info?.monitors.orEmpty()
             if (mons.size > 1) {

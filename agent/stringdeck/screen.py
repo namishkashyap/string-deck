@@ -14,7 +14,8 @@ Video runs on its own plain TCP connection, kept off the agent's asyncio loop: t
                    {"t":"move","x":0..1,"y":0..1} | {"t":"rel","dx":px,"dy":px} | {"t":"button","b":"left|right|middle","down":bool}
                    {"t":"click","b":"left|right|middle","x"?,"y"?,"n"?} | {"t":"scroll","dx":notches,"dy":notches}  (fractions are fine)
                    {"t":"zoom","d":notches (+ = in),"x"?,"y"?} | {"t":"zoom_end"}: zooms inside the app under the pointer
-                   {"t":"key","k":"enter|esc|...|<vk int>","down"?:bool} | {"t":"combo","keys":["ctrl","c"]} | {"t":"text","s":"..."}
+                   {"t":"key","k":"enter|esc|...|<vk int>","down"?:bool} | {"t":"combo","keys":["ctrl","c"]} | {"t":"text","s":"...","soft"?:bool}
+                   | {"t":"erase","n":int}   (soft: a new line is Shift+Enter; erase: Backspace n times)
 """
 import ctypes
 import ctypes.wintypes as wt
@@ -205,12 +206,13 @@ def combo(keys: list):
     _send(*[_key(v, up=True) for v in reversed(vks)])
 
 
-def type_text(s: str):
-    """Type text into the app in front, whatever the keyboard layout."""
+def type_text(s: str, soft: bool = False):
+    """Type text into the app in front, whatever the keyboard layout. Soft: new lines as Shift+Enter, so that a chat box doesn't send."""
     ev = []
     for ch in s.replace("\r\n", "\n"):
         if ch == "\n":
-            ev += [_key(0x0D), _key(0x0D, up=True)]
+            enter = [_key(0x0D), _key(0x0D, up=True)]
+            ev += [_key(0x10), *enter, _key(0x10, up=True)] if soft else enter
             continue
         for unit in _utf16(ch):
             ev += [_key(0, scan=unit, flags=UNICODE), _key(0, up=True, scan=unit, flags=UNICODE)]
@@ -326,7 +328,10 @@ class Input:
         elif t == "combo":
             combo(msg.get("keys", []))
         elif t == "text":
-            type_text(str(msg.get("s", ""))[:2000])
+            type_text(str(msg.get("s", ""))[:2000], bool(msg.get("soft")))
+        elif t == "erase":
+            for _ in range(max(0, min(int(msg.get("n", 0)), 4000))):
+                _send(_key(0x08), _key(0x08, up=True))
 
 
 def _utf16(ch: str):

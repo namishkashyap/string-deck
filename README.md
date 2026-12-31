@@ -17,7 +17,7 @@ You need both parts: the app for your PC and the app for your phone, in the same
 | | Windows PC (10 or 11) | Android phone or tablet (8 or later) | |
 |---|---|---|---|
 | **Stable 0.7.1**<br>finished and tested | **[Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1/StringDeck-Setup-0.7.1.exe)** | **[Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.7.1/string-deck-0.7.1.apk)** | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.7.1) |
-| **Beta 0.8.0 beta 1**<br>newest features first, may have bugs | [Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.1/StringDeck-Setup-0.8.0-beta.1.exe) | [Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.1/string-deck-0.8.0-beta.1.apk) | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.8.0-beta.1) |
+| **Beta 0.8.0 beta 2**<br>newest features first, may have bugs | [Download for Windows (.exe)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.2/StringDeck-Setup-0.8.0-beta.2.exe) | [Download for Android (.apk)](https://github.com/namishkashyap/string-deck/releases/download/v0.8.0-beta.2/string-deck-0.8.0-beta.2.apk) | [Notes](https://github.com/namishkashyap/string-deck/releases/tag/v0.8.0-beta.2) |
 
 1. Run the `.exe` on the PC. It isn't signed, so Windows may show "Windows protected your PC": choose *More info > Run anyway*.
 2. Open the `.apk` on the phone. Android asks once to allow installs from your browser.
@@ -91,6 +91,7 @@ After that the phone tells you about new versions. Choose Stable or Beta there, 
 - **Stream:** a page for live streams, a slide beside Home. Switch OBS scenes by their live pictures, go live (hold), record, save clips, mute the mic, mix the sound and show or hide what's in the scene. Put graphics on the picture: a Starting soon card with a countdown, Be right back, your name, a message, the song, PC stats, a score, and effects such as confetti and GG. More > **Stream only** turns the whole phone into a stream deck. See [Streaming](#streaming).
 - **Studio:** record yourself and your screen, and get a wide (16:9) and a vertical (9:16) video from the same take. Switch between Camera, Present (screen and you) and Screen while you talk, pause, and send the finished video to the phone. See [Studio](#studio).
 - **Voice typing:** a keyboard for any app on the phone. Speak, and the PC writes a clean sentence in the language you spoke, without "um" and with your corrections applied. The speech recognition runs on your PC. See [Voice typing](#voice-typing).
+- **Speak on the PC's screen:** on the Screen page, **Speak** listens with the phone and types your words where the cursor is on the PC, so you can write to a chat or a document from another room.
 - **Your own keys:** Add key > *Make your own key*. A key can press any shortcut (tap it together, or press it once on the PC's keyboard), type text, open an app, file, folder or link, wait, and do PC actions like mute or lock, up to 20 steps in a row. Give it a name, one of 72 icons or your own picture or GIF, and a colour. Besides the tap it can have a double tap, a hold and on/off steps (the next tap does something else). Sort keys into pages and swipe between them.
 - **Share keys by QR code:** hold a key to arrange, then share the page or one key. Another phone scans it (Add key > *Scan keys*), reads what the keys open and type, and adds them beside its own. Pictures don't travel in the code; a saved layout file carries them.
 - **USB cable in one switch:** in the Windows app, Extras > *Connect the phone by USB cable*. The phone asks once, and after that it connects whenever you plug it in.
@@ -165,6 +166,10 @@ speak. The PC only chooses among those. In a text box, change to it with your ke
 - **In English** writes English whatever you speak. **Your words** are spelled your way, and **Shortcuts** turn a few words into a whole text.
 - Password boxes refuse the microphone. The sound goes from the phone to your PC and nowhere else, and isn't kept.
 - With the model `large-v3-turbo` on the PC (about 1.6 GB, download it the same way) languages other than English come out better, but slower.
+
+**On the PC's screen:** open **Screen**, tap a text box on the PC, then **Speak**. The words are typed at the cursor, in any program. The PC's own
+microphone isn't used. A new line is typed as Shift+Enter, so a chat message isn't sent by accident; press the Enter key in the bar to send it, or
+switch on **Then press Enter** to send each message by itself. It needs the speech model above on the PC, but not the keyboard.
 
 ## Streaming
 
